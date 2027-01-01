@@ -36,7 +36,7 @@
         const shut = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: text('post') }, k, zip));
         await ask4games(extras.ask, btoa(String.fromCharCode(...iv, ...shut)));
         const { goals } = await unlock(key, 'stats', 'stats.enc?t=' + Date.now()), has = id => goals?.clips.some(c => c.id === id);
-        if (value.act === 'add' ? !has(value.id) : value.act === 'remove' ? has(value.clip) : !Object.values(goals?.votes || {}).some(v => v[value.by] === value.clip)) throw new Error('not saved');
+        if (value.act === 'add' ? !has(value.id) : value.act === 'remove' ? has(value.clip) : !!goals?.votes[value.clip]?.[value.by] !== (value.on !== false)) throw new Error('not saved');
       };
     }
     await restyle(version);
