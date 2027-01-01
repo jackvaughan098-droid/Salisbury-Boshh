@@ -37,7 +37,7 @@ const month = m => new Date(m.time * 1000).toISOString().slice(0, 7);
   const { getData } = require('./server.js'); let d;
   for (let i = 0; i < 3; i++) { if (i) await new Promise(r => setTimeout(r, 16_000)); d = await getData(); if (!d.error) break; console.log('EA did not answer, try', i + 1); }
   fs.rmSync(tmp, { recursive: true, force: true });
-  if (d.error && !inbox.length && !fresh && process.env.GITHUB_EVENT_NAME === 'schedule') throw new Error('EA could not be reached. The next run will try again.');
+  if (d.error && !inbox.length && !fresh && process.env.GITHUB_EVENT_NAME !== 'push') throw new Error('EA could not be reached. The next run will try again.');
   if (!d.club) throw new Error('EA could not be reached, and nothing is saved yet.');
 
   const { matches, error, photos, selected, canEdit, ...now } = d, next = {};
@@ -65,8 +65,8 @@ const month = m => new Date(m.time * 1000).toISOString().slice(0, 7);
   fs.rmSync(at('site'), { recursive: true, force: true });
   for (const f of fs.readdirSync(at('public'))) put(at('site', f), read(at('public', f)));
   fs.copyFileSync(at('keys/team.json'), at('site/team.json'));
-  put(at('site/stats.enc'), v.lock(key, 'stats', { ...kept, matches, error: null, selected, photos: {}, canEdit: false }));
+  put(at('site/stats.enc'), v.lock(key, 'stats', { ...kept, checkedAt: now.fetchedAt, matches, error: null, selected, photos: {}, canEdit: false }));
   put(at('site/extras.enc'), v.lock(key, 'site-extras', { ...extras, ...(token && repo ? { ask: { token, repo } } : {}) }));
   console.log(`${added} new games, ${matches.length} saved in total, ${changed ? 'something changed' : 'nothing changed'}`);
-  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `changed=${changed}\n`);
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'built=true\n');
 })().catch(e => { console.error(e.message); process.exit(1); });

@@ -41,6 +41,8 @@ const match = () => { const h = hash(); return h.startsWith('match-') && D.match
 const tab = () => { const h = hash(); return shown().find(m => m.name === h) ? h : ''; };
 
 const button = (tab, sub, label, on) => `<button data-tab="${esc(tab)}" data-sub="${esc(sub)}" ${on ? 'aria-current="page"' : ''}>${esc(label)}</button>`;
+// When the shared website last asked EA: just the time today, with the day otherwise.
+const checked = () => { const t = new Date(D.checkedAt || D.fetchedAt), time = { hour: 'numeric', minute: '2-digit' }; return t.toDateString() === new Date().toDateString() ? t.toLocaleTimeString([], time) : t.toLocaleString([], { ...(Date.now() - t < 6 * 864e5 ? { weekday: 'short' } : { day: 'numeric', month: 'short' }), ...time }); };
 function head() {
   const t = tab(), m = match(), lit = m ? 'matches' : t ? 'squad' : key(page()[0]), mins = Math.round((Date.now() - D.fetchedAt) / 60000);
   const notes = [
@@ -49,9 +51,9 @@ function head() {
     D.error && `EA could not be reached just now (${D.error}). Showing the last saved stats.`,
     !D.error && D.missing?.length && `EA did not send everything this time. Possibly out of date: ${D.missing.join(', ')}.`, notice,
   ].filter(Boolean);
-  top_.innerHTML = `<div class="bar"><div class="row">${crest(D.club.crests, D.club.name)}<span class="name">${esc(D.club.name)}</span>
-    <span class="when">${preview ? '' : window.STATIC ? `Last change ${date(D.fetchedAt / 1000)}` : mins < 1 ? 'Updated just now' : `Updated ${plural(mins, 'minute')} ago`}</span>
-    ${D.canEdit ? '<button id="edit">Change squad</button>' : ''}${preview ? '' : `<button id="refresh" class="go" ${busy ? 'disabled' : ''}>${busy ? window.STATIC?.ask ? 'Asking EA…' : 'Refreshing…' : window.STATIC?.ask ? 'Get new games' : 'Refresh'}</button>`}</div>
+  top_.innerHTML = `<div class="bar"><div class="row">${crest(D.club.crests, D.club.name)}<span class="who"><span class="name">${esc(D.club.name)}</span>${window.STATIC ? `<span class="checked">Last checked ${checked()}</span>` : ''}</span>
+    <span class="when">${preview || window.STATIC ? '' : mins < 1 ? 'Updated just now' : `Updated ${plural(mins, 'minute')} ago`}</span>
+    ${D.canEdit ? '<button id="edit">Change squad</button>' : ''}${preview ? '' : `<button id="refresh" class="go" ${busy ? 'disabled' : ''}>${busy ? window.STATIC?.ask ? 'Asking EA…' : 'Refreshing…' : window.STATIC?.ask ? '<span class="wide">Get new games</span><span class="short">New games</span>' : 'Refresh'}</button>`}</div>
     <nav class="tabs" aria-label="Sections">${sections.map(([l]) => button('', key(l), l, key(l) === lit)).join('')}</nav>
     <nav class="subs" aria-label="${m ? 'Match' : 'Players'}">${m ? pages.map(([l]) => button(hash(), key(l), l, l === page()[0])).join('') : lit === 'squad' ? button('', 'squad', 'Everyone', !t) + shown().map(x => button(x.name, t ? key(page()[0]) : '', x.name, x.name === t)).join('') : ''}</nav></div>
     ${notes.map(x => `<p class="note">${esc(x)}</p>`).join('')}`;
@@ -306,7 +308,10 @@ async function fetchGames() {
   const had = D.matches[0]?.id; let problem = '';
   try { await window.STATIC.ask(); } catch (e) { problem = { refused: 'GitHub turned the request away. The update token may have expired.', failed: 'EA did not answer this time. Try again in a few minutes.', slow: 'This is taking longer than usual. Check back in a few minutes.' }[e.message] || 'Could not reach GitHub. Check your connection, then try again.'; }
   busy = false; if (problem) { notice = problem; return head(); }
-  await load(true); if (D.matches[0]?.id === had) { notice = 'No new games yet. EA can take a few minutes after the final whistle.'; head(); }
+  await load(true); if (D.matches[0]?.id === had) {
+    const text = notice = 'No new games yet. EA can take a few minutes after the final whistle.'; head();
+    setTimeout(() => { if (notice === text) { notice = ''; [...document.querySelectorAll('.note')].find(x => x.textContent === text)?.remove(); } }, 10_000);
+  }
 }
 const shrink = async file => {
   const b = await createImageBitmap(file, { imageOrientation: 'from-image' }), k = Math.min(1, 1200 / Math.max(b.width, b.height)), c = document.createElement('canvas');

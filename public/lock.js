@@ -12,7 +12,7 @@
   async function ask4games({ token, repo }) {
     const api = (p, body) => fetch(`https://api.github.com/repos/${repo}/actions/workflows/update.yml/${p}`, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { accept: 'application/vnd.github+json', authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) });
     const latest = async () => { const r = await api('runs?event=workflow_dispatch&per_page=1'); if (!r.ok) throw new Error('refused'); return (await r.json()).workflow_runs[0]; };
-    const before = (await latest())?.id, r = await api('dispatches', { ref: 'main', inputs: { only_new: 'true' } }); if (!r.ok) throw new Error('refused');
+    const before = (await latest())?.id, r = await api('dispatches', { ref: 'main' }); if (!r.ok) throw new Error('refused');
     for (let i = 0; i < 45; i++) { await new Promise(r => setTimeout(r, 4000)); const run = await latest().catch(() => null); if (run && run.id !== before && run.status === 'completed') { if (run.conclusion !== 'success') throw new Error('failed'); return; } }
     throw new Error('slow');
   }
@@ -21,7 +21,7 @@
     const photos = {}; for (const [name, b64] of Object.entries(extras.photos)) photos[name] = URL.createObjectURL(new Blob([bytes(b64)], { type: 'image/jpeg' }));
     let first = stats;
     window.BLURBS = extras.blurbs; window.NAMES = extras.names;
-    window.STATIC = async () => { const d = first || await unlock(key, 'stats', 'stats.enc'); first = null; return { ...d, photos }; };
+    window.STATIC = async () => { const d = first || await unlock(key, 'stats', 'stats.enc?t=' + Date.now()); first = null; return { ...d, photos }; };
     if (extras.ask) window.STATIC.ask = () => ask4games(extras.ask);
     for (const f of ['fire.js', 'extras.js', 'app.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = no; document.body.append(s); });
   }
