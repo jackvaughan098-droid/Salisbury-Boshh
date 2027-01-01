@@ -62,7 +62,7 @@ function head() {
 
 const matchRow = (m, raw, p = raw && view(raw)) => `<button class="match" data-tab="match-${esc(m.id)}"><span class="r ${m.result}" title="${{ W: 'Win', L: 'Loss', D: 'Draw' }[m.result]}">${m.result}</span>${crest(m.crests, m.opponent)}
   <div><b>${esc(m.opponent)}</b><small>${kinds[m.type]}, ${date(m.time)}${m.quit ? ', ended early' : ''}</small><small>${p
-    ? `Rated ${p.rating.toFixed(1)}, ${plural(p.goals, 'goal')}, ${plural(p.assists, 'assist')}, ${p.passes} of ${p.passTries} passes, ${plural(p.tackles, 'tackle')} won${p.saves ? `, ${plural(p.saves, 'save')}` : ''}${p.motm ? ', player of the match' : ''}`
+    ? `${archetype(p) ? archetype(p) + ', rated' : 'Rated'} ${p.rating.toFixed(1)}, ${plural(p.goals, 'goal')}, ${plural(p.assists, 'assist')}, ${p.passes} of ${p.passTries} passes, ${plural(p.tackles, 'tackle')} won${p.saves ? `, ${plural(p.saves, 'save')}` : ''}${p.motm ? ', player of the match' : ''}`
     : m.players.filter(x => x.goals).map(x => esc(x.name) + (x.goals > 1 ? ` ×${x.goals}` : '')).join(', ')}</small></div>
   <span class="sc">${m.gf}–${m.ga}</span></button>`;
 
@@ -115,6 +115,23 @@ const DETAIL = [
   ['Decisions and positioning', ['Best pass chosen', [177]], ['Good pass chosen', [176]], ['Should have passed elsewhere', [182]], ['In position', [111]], ['Out of position', [219]], ['Badly out of position', [102, 103]]],
   ['Time and goalkeeping', ['Minutes played', p => p.seconds / 60], ['Saves', p => p.saves]],
 ];
+// EA sends a number for the archetype used in each game. Names worked out by the community:
+// https://github.com/Interactive-63/eafc-pro-clubs-api-research/issues/5
+const ARCHETYPES = { 1: 'Keeper', 2: 'Keeper', 3: 'Progressor', 4: 'Boss', 5: 'Disruptor', 6: 'Marauder', 7: 'Recycler', 8: 'Maestro', 9: 'Creator', 10: 'Spark', 11: 'Magician', 12: 'Finisher', 13: 'Target' };
+const archetype = p => p.arch ? ARCHETYPES[p.arch] || `Archetype ${p.arch}` : '';
+const lately = name => [...new Set(logOf(name).map(x => archetype(x.p)).filter(Boolean))];
+function byArchetype(name) {
+  const all = {}; for (const x of logOf(name)) if (x.p.arch && !x.m.quit) (all[archetype(x.p)] ??= []).push({ m: x.m, p: pro(x.p) });
+  const cols = Object.entries(all).sort((a, b) => b[1].length - a[1].length).map(([label, xs]) => ({ label, xs, n: xs.length, s: f => xs.reduce((t, x) => t + (f(x.p) || 0), 0) })); if (!cols.length) return '';
+  const each = f => c => (c.s(f) / c.n).toFixed(1), part = (a, b) => c => c.s(b) ? Math.round(c.s(a) / c.s(b) * 100) + '%' : '–';
+  const rows = [['Games', c => c.n, 1], ['Won', c => c.xs.filter(x => x.m.result === 'W').length, 1], ['Average rating', each(p => p.rating)], ['Goals', c => c.s(p => p.goals), 1], ['Goals a game', each(p => p.goals)], ['Assists', c => c.s(p => p.assists), 1], ['Assists a game', each(p => p.assists)], ['Shots scored', part(p => p.goals, p => p.shots)], ['Pass accuracy', part(p => p.passes, p => p.passTries)],
+    ['Dribbles a game', each(p => p.more?.dribbles)], ['Players beaten a game', each(p => p.more?.beat)], ['Tackles won a game', each(p => p.tackles)], ['Interceptions a game', each(p => p.more?.intercepts)], ['Possession lost a game', each(p => p.more?.lost), 1], ['Player of the match', c => c.s(p => p.motm), 1]];
+  // Totals depend on how many games each one got, so only the averages are highlighted.
+  const row = ([l, f, plain]) => { const v = cols.map(f), top = Math.max(...v.map(x => parseFloat(x) || 0)), lead = !plain && cols.length > 1 && top > 0 && v.filter(x => parseFloat(x) === top).length === 1; return `<tr><td>${l}</td>${v.map(x => `<td>${lead && parseFloat(x) === top ? `<mark>${x}</mark>` : x}</td>`).join('')}</tr>`; };
+  const total = cols.reduce((t, c) => t + c.n, 0);
+  return `<section class="band alt"><h2>By archetype</h2>${cols.length === 1 ? `<p class="cap2 lift">${esc(name)} has only used ${cols[0].label} in the games saved so far. Others get their own column once they’re played.</p>` : ''}<div class="scroll"><table class="sheet arch"><thead><tr><th>Stat</th>${cols.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>
+  <p class="cap2">From the ${plural(total, 'full game')} saved so far. ${cols.length > 1 ? 'Highlighted averages are the best of the lot, but a few games can swing them. ' : ''}${bundled(name) ? 'These are the pro alone, without the AI players. ' : ''}EA’s season totals can’t be split, because it only sends the archetype for recent games.</p></section>`;
+}
 function detailed(name) {
   const ps = logOf(name).map(x => x.p).filter(p => p.events), sum = f => ps.reduce((t, p) => t + (typeof f === 'function' ? f(p) : f.reduce((s, id) => s + (p.events[id] || 0), 0)), 0);
   if (!ps.length) return `<section class="band alt"><h2>Every detail</h2><p>EA only sends the finer detail for a club’s last ten games, and ${esc(name)} isn’t in any the page has saved. It fills in after their next game.</p></section>`;
@@ -137,7 +154,7 @@ function player(name) {
     ...(m.cleanGk ? [[m.cleanGk, 'clean sheets in goal']] : []), ...(m.cleanDef ? [[m.cleanDef, 'clean sheets in defence']] : []), [m.reds, m.reds === 1 ? 'red card' : 'red cards']];
   const who = any ? `<div class="whose">${toggle()}</div>` : '';
   const banner = `<section class="band court p">${lines}<div class="hero"><div class="text"><h1>${title(name)}</h1>${blurb(season)}
-  <div class="facts">${m.proName ? `<span>Plays as ${esc(m.proName)}</span>` : ''}${m.position ? `<span>${esc(m.position[0].toUpperCase() + m.position.slice(1))}</span>` : ''}${m.overall ? `<span>${m.overall} overall</span>` : ''}${m.height ? `<span>${Math.floor(Math.round(m.height / 2.54) / 12)} ft ${Math.round(m.height / 2.54) % 12}</span>` : ''}${NATIONS[m.nation] ? `<span>${NATIONS[m.nation]}</span>` : ''}</div>
+  <div class="facts">${m.proName ? `<span>Plays as ${esc(m.proName)}</span>` : ''}${m.position ? `<span>Mostly a ${esc(m.position)}</span>` : ''}${lately(name).length ? `<span>Lately: ${esc(lately(name).join(', '))}</span>` : ''}${m.overall ? `<span>${m.overall} overall</span>` : ''}${m.height ? `<span>${Math.floor(Math.round(m.height / 2.54) / 12)} ft ${Math.round(m.height / 2.54) % 12}</span>` : ''}${NATIONS[m.nation] ? `<span>${NATIONS[m.nation]}</span>` : ''}</div>
   ${any ? `${toggle()}<p class="facts">${just ? `Your pro alone, over the ${plural(log.length, 'game')} saved so far` : 'Full season, including the AI players you controlled'}</p>` : ''}
   <div class="key"><div><span class="big">${m.goals}</span><span>goals</span></div><div><span class="big">${m.assists}</span><span>assists</span></div><div><span class="big hot">${m.rating.toFixed(1)}</span><span>average rating</span></div><div><span class="big">${m.games}</span><span>games</span></div></div></div>
   <div class="shot">${pic(name)}${D.canEdit || preview ? `<label>${D.photos[name] ? 'Change photo' : 'Add photo'}<input type="file" id="photo" accept="image/*"></label>` : ''}</div></div></section>`;
@@ -146,9 +163,9 @@ function player(name) {
     <p class="cap2">Last ${plural(played.length, 'match').replace('matchs', 'matches')}, newest on the right. Best one highlighted.</p>` : '<p>Ratings appear after the next match.</p>'}</section>`;
   const stats = `<section class="band">${who}<div class="two"><div><h2>How often it comes off</h2>${[['Games won', m.winRate], ['Shots scored', m.shotPct], ['Passes completed', m.passPct], ...(just ? [] : [['Tackles won', m.tacklePct]])].map(([l, v]) => `<div class="meter"><span>${l}</span><b>${v}%</b><div><i style="width:${Math.min(100, v)}%"></i></div></div>`).join('')}</div>
   <div><h2>${just ? 'Saved games' : 'This season'}</h2><div class="list">${extra.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('')}</div></div></div>
-  ${car && !just ? `<p class="cap2" style="margin-top:28px;font-size:16px">All time at this club: ${plural(car.games, 'game')}, ${plural(car.goals, 'goal')}, ${plural(car.assists, 'assist')}, ${car.rating.toFixed(1)} average rating, ${car.motm} times player of the match.</p>` : ''}</section>`;
+  ${car && !just && car.games !== season.games ? `<p class="cap2" style="margin-top:28px;font-size:16px">EA’s career total, which seems to include other clubs: ${plural(car.games, 'game')}, ${plural(car.goals, 'goal')}, ${plural(car.assists, 'assist')}, ${car.rating.toFixed(1)} average rating, ${car.motm} times player of the match.</p>` : ''}</section>`;
   const games = `<section class="band alt"><h2>Match by match</h2><div>${log.slice(0, 30).map(x => matchRow(x.m, x.p)).join('') || '<p>No recent matches with this player yet.</p>'}</div></section>`;
-  return [['Overview', banner + ranks(season)], ['Stats', stats], ['Detail', detailed(name)], ['Matches', ratings + games], ['Pro and AI', any ? split(name) : '']].filter(p => p[1]);
+  return [['Overview', banner + ranks(season)], ['Stats', stats], ['Archetypes', byArchetype(name)], ['Detail', detailed(name)], ['Matches', ratings + games], ['Pro and AI', any ? split(name) : '']].filter(p => p[1]);
 }
 
 // Someone playing as "any" also controls the AI players, and EA's headline numbers add those in.
@@ -228,7 +245,7 @@ function records() {
   const score = m => `${m.gf}–${m.ga}`, vs = m => `against ${esc(m.opponent)}`;
   const rows = [win && ['Biggest win', score(win), vs(win), win], loss && ['Heaviest defeat', score(loss), vs(loss), loss], wild && ['Most goals in a game', score(wild), vs(wild), wild],
     goals && ['Most goals by one player', goals.p.goals, `${esc(goals.p.name)} ${vs(goals.m)}`, goals.m], rate && ['Best match rating', rate.p.rating.toFixed(1), `${esc(rate.p.name)} ${vs(rate.m)}`, rate.m], beat && ['Most players beaten', beat.p.more.beat, `${esc(beat.p.name)} ${vs(beat.m)}`, beat.m]].filter(Boolean);
-  const all = D.career.filter(c => shown().some(s => eq(s.name, c.name))), legend = k => top(all.filter(c => k === 'games' || !bundled(c.name)), c => c[k]);
+  const all = D.members.filter(c => shown().some(s => eq(s.name, c.name))), legend = k => top(all.filter(c => k === 'games' || !bundled(c.name)), c => c[k]);
   const legends = [['games', 'games'], ['goals', 'goals'], ['assists', 'assists']].map(([k, l]) => [legend(k), k, l]).filter(([c, k]) => c?.[k]);
   const skip = all.find(c => bundled(c.name) && legends.some(([x, k]) => k !== 'games' && c[k] > x[k]));
   const day = t => new Date(t * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
@@ -287,6 +304,7 @@ function draw() {
   if (!D.club) { top_.innerHTML = ''; main.innerHTML = `<div class="band load"><h2>EA could not be reached</h2><p>${esc(D.error)}. There are no saved stats yet, so there is nothing to show.</p><p style="margin-top:20px"><button class="go" id="refresh">Try again</button></p></div>`; return; }
   const t = tab(), m = match(); drawn = path(); sections = club(); pages = m ? game(m) : t ? player(t) : sections; head();
   main.innerHTML = (t && !m ? `<div class="parts"><nav class="switch" aria-label="${esc(t)}">${pages.map(([l]) => button(t, key(l), l, l === page()[0])).join('')}</nav></div>` : '') + page()[1]; light();
+  const parts = $('.parts .switch'), on = $('.parts [aria-current]'); if (on) parts.scrollLeft = on.offsetLeft - parts.offsetLeft - (parts.clientWidth - on.offsetWidth) / 2;
 }
 async function load(quiet) {
   if (busy) return; busy = true; const old = D; if (!quiet) notice = '';

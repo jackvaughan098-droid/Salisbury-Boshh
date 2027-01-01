@@ -115,7 +115,7 @@ function trimMatch(m, clubId, type) {
     us: teamTotals(m.players?.[clubId]), them: teamTotals(m.players?.[oppId]),
     opponent: them.details?.name || 'Unknown club', crests: crests(them.TEAM, them.details),
     players: Object.values(m.players?.[clubId] || {}).map(p => ({
-      name: String(p.playername || ''), pos: p.pos || '', rating: n(p.rating), goals: n(p.goals), assists: n(p.assists),
+      name: String(p.playername || ''), pos: p.pos || '', arch: n(p.archetypeid), rating: n(p.rating), goals: n(p.goals), assists: n(p.assists),
       shots: n(p.shots), passes: n(p.passesmade), passTries: n(p.passattempts), tackles: n(p.tacklesmade),
       tackleTries: n(p.tackleattempts), saves: n(p.saves), motm: n(p.mom), reds: n(p.redcards), more: detail(p),
       // Every raw counter is kept, because EA drops older games and a new stat may need them later.

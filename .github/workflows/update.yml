@@ -1,9 +1,12 @@
 name: Update stats
 on:
   schedule:
-    # Safety net, in UTC. EA only keeps the last ten games of each type, so a long night could push some out.
-    - cron: '37 22 * * *'
-    - cron: '37 3 * * *'
+    # Safety net. EA only keeps the last ten games of each type, so a long night could push some out.
+    # Just past the hour, because GitHub is busiest on it.
+    - cron: '5 19 * * *'
+      timezone: Europe/London
+    - cron: '5 23 * * *'
+      timezone: Europe/London
   push:
     branches: [main]
     paths-ignore: ['history/**', 'keys/**', '*.enc', 'README.md']
