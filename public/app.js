@@ -51,7 +51,7 @@ function head() {
   ].filter(Boolean);
   top_.innerHTML = `<div class="bar"><div class="row">${crest(D.club.crests, D.club.name)}<span class="name">${esc(D.club.name)}</span>
     <span class="when">${preview ? '' : window.STATIC ? `Last change ${date(D.fetchedAt / 1000)}` : mins < 1 ? 'Updated just now' : `Updated ${plural(mins, 'minute')} ago`}</span>
-    ${D.canEdit ? '<button id="edit">Change squad</button>' : ''}${preview ? '' : `<button id="refresh" class="go" ${busy ? 'disabled' : ''}>${busy ? 'Refreshing…' : 'Refresh'}</button>`}</div>
+    ${D.canEdit ? '<button id="edit">Change squad</button>' : ''}${preview ? '' : `<button id="refresh" class="go" ${busy ? 'disabled' : ''}>${busy ? window.STATIC?.ask ? 'Asking EA…' : 'Refreshing…' : window.STATIC?.ask ? 'Get new games' : 'Refresh'}</button>`}</div>
     <nav class="tabs" aria-label="Sections">${sections.map(([l]) => button('', key(l), l, key(l) === lit)).join('')}</nav>
     <nav class="subs" aria-label="${m ? 'Match' : 'Players'}">${m ? pages.map(([l]) => button(hash(), key(l), l, l === page()[0])).join('') : lit === 'squad' ? button('', 'squad', 'Everyone', !t) + shown().map(x => button(x.name, t ? key(page()[0]) : '', x.name, x.name === t)).join('') : ''}</nav></div>
     ${notes.map(x => `<p class="note">${esc(x)}</p>`).join('')}`;
@@ -300,6 +300,14 @@ async function load(quiet) {
   const key = d => JSON.stringify([d?.matches, d?.members, d?.error, d?.missing]);
   if (quiet && D.club && key(old) === key(D)) head(); else draw();
 }
+// On the shared website: start an update on GitHub, which takes about a minute, then show what it found.
+async function fetchGames() {
+  if (busy) return; busy = true; notice = 'Asking EA for new games. This takes about a minute, and you can keep looking around.'; head();
+  const had = D.matches[0]?.id; let problem = '';
+  try { await window.STATIC.ask(); } catch (e) { problem = { refused: 'GitHub turned the request away. The update token may have expired.', failed: 'EA did not answer this time. Try again in a few minutes.', slow: 'This is taking longer than usual. Check back in a few minutes.' }[e.message] || 'Could not reach GitHub. Check your connection, then try again.'; }
+  busy = false; if (problem) { notice = problem; return head(); }
+  await load(true); if (D.matches[0]?.id === had) { notice = 'No new games yet. EA can take a few minutes after the final whistle.'; head(); }
+}
 const shrink = async file => {
   const b = await createImageBitmap(file, { imageOrientation: 'from-image' }), k = Math.min(1, 1200 / Math.max(b.width, b.height)), c = document.createElement('canvas');
   c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .88);
@@ -315,7 +323,7 @@ document.addEventListener('click', async e => {
   if (b.id === 'seal') { keep(''); const y = scrollY; draw(); scrollTo(0, y); $('.cover').focus({ preventScroll: true }); return; }
   if (b.dataset.solo !== undefined) { solo = !!b.dataset.solo; try { localStorage.solo = solo ? '1' : ''; } catch {} const y = scrollY; draw(); scrollTo(0, y); $(`[data-solo="${solo ? 1 : ''}"]`)?.focus({ preventScroll: true }); return; }
   try {
-    if (b.id === 'refresh') return load();
+    if (b.id === 'refresh') return window.STATIC?.ask && D?.club ? fetchGames() : load();
     if (b.id === 'edit') { editing = true; const c = await api('/api/search?q=' + encodeURIComponent(D.club.name)).catch(() => []); found = c; chosen = null; return setup(); }
     if (b.id === 'cancel') { editing = false; return draw(); }
     if (b.id === 'back') { chosen = null; return setup(); }

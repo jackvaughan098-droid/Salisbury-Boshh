@@ -59,12 +59,14 @@ const month = m => new Date(m.time * 1000).toISOString().slice(0, 7);
   if (all || inbox.length) save('extras', extras);
   for (const f of inbox) fs.rmSync(at('inbox', f));
 
-  // The website: public code plus two locked files.
+  // The website: public code plus two locked files. UPDATE_TOKEN is optional. It should have
+  // the Actions permission on this project and nothing else. It lets the page's "Get new games" button work for anyone who has the password.
+  const token = (process.env.UPDATE_TOKEN || '').trim(), repo = process.env.GITHUB_REPOSITORY;
   fs.rmSync(at('site'), { recursive: true, force: true });
   for (const f of fs.readdirSync(at('public'))) put(at('site', f), read(at('public', f)));
   fs.copyFileSync(at('keys/team.json'), at('site/team.json'));
   put(at('site/stats.enc'), v.lock(key, 'stats', { ...kept, matches, error: null, selected, photos: {}, canEdit: false }));
-  put(at('site/extras.enc'), v.lock(key, 'site-extras', extras));
+  put(at('site/extras.enc'), v.lock(key, 'site-extras', { ...extras, ...(token && repo ? { ask: { token, repo } } : {}) }));
   console.log(`${added} new games, ${matches.length} saved in total, ${changed ? 'something changed' : 'nothing changed'}`);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `changed=${changed}\n`);
 })().catch(e => { console.error(e.message); process.exit(1); });
