@@ -39,7 +39,7 @@ img{max-width:100%}
 /* header */
 #top{display:contents}
 .bar{padding:10px max(4vw,16px) 0;background:var(--night);position:sticky;top:0;z-index:5;opacity:.999}
-.row{display:flex;align-items:center;gap:12px}
+.row{min-height:44px;display:flex;align-items:center;gap:12px}
 .row .name{font:italic 800 26px/1 var(--head);text-transform:uppercase;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .who{flex:1;min-width:0;display:grid;gap:3px}.checked{color:var(--soft);font-size:14px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.short{display:none}
 .when{color:var(--soft);font-size:15px}
