@@ -8,6 +8,10 @@
   const unlock = async (key, name, file) => { const buf = new Uint8Array(await (await get(file)).arrayBuffer()), zip = await open(key, name, buf); return new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'))).json(); };
   const store = (() => { try { return localStorage; } catch { return {}; } })();
 
+  // Browsers hold on to old page code for about ten minutes, so ask which version is newest and load that one.
+  const newest = async () => (await (await get('version.txt')).text()).trim();
+  const restyle = v => new Promise(ok => { const old = document.querySelector('link[href^="style.css"]'); if (old.getAttribute('href') === 'style.css?v=' + v) return ok(); const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'style.css?v=' + v; l.onload = () => { old.remove(); ok(); }; l.onerror = ok; old.after(l); });
+
   // Starts the update on GitHub and waits for it to finish.
   async function ask4games({ token, repo }) {
     const api = (p, body) => fetch(`https://api.github.com/repos/${repo}/actions/workflows/update.yml/${p}`, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { accept: 'application/vnd.github+json', authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) });
@@ -17,13 +21,15 @@
     throw new Error('slow');
   }
   async function enter(raw) {
+    const version = await newest();
     const key = await aes(raw), stats = await unlock(key, 'stats', 'stats.enc'), extras = await unlock(key, 'site-extras', 'extras.enc');
     const photos = {}; for (const [name, b64] of Object.entries(extras.photos)) photos[name] = URL.createObjectURL(new Blob([bytes(b64)], { type: 'image/jpeg' }));
     let first = stats;
     window.BLURBS = extras.blurbs; window.NAMES = extras.names;
-    window.STATIC = async () => { const d = first || await unlock(key, 'stats', 'stats.enc?t=' + Date.now()); first = null; return { ...d, photos }; };
+    window.STATIC = async () => { if (!first && store.team && await newest().catch(() => version) !== version) { location.reload(); return new Promise(() => {}); } const d = first || await unlock(key, 'stats', 'stats.enc?t=' + Date.now()); first = null; return { ...d, photos }; };
     if (extras.ask) window.STATIC.ask = () => ask4games(extras.ask);
-    for (const f of ['fire.js', 'extras.js', 'app.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = no; document.body.append(s); });
+    await restyle(version);
+    for (const f of ['fire.js', 'extras.js', 'app.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f + '?v=' + version; s.onload = ok; s.onerror = no; document.body.append(s); });
   }
   function ask(msg = '') {
     main.innerHTML = `<section class="band court gate"><svg class="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M52 0h48v78L24 100z" fill="#29105f"/><path d="M70 0h30v44L50 100H34z" fill="#5b22d6"/><path class="beam" d="M91 0h2.5L62 100h-2.5z" fill="#c6f72f"/></svg>

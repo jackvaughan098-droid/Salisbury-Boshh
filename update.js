@@ -63,7 +63,9 @@ const month = m => new Date(m.time * 1000).toISOString().slice(0, 7);
   // the Actions permission on this project and nothing else. It lets the page's "Get new games" button work for anyone who has the password.
   const token = (process.env.UPDATE_TOKEN || '').trim(), repo = process.env.GITHUB_REPOSITORY;
   fs.rmSync(at('site'), { recursive: true, force: true });
-  for (const f of fs.readdirSync(at('public'))) put(at('site', f), read(at('public', f)));
+  const files = fs.readdirSync(at('public')).sort(), hash = require('crypto').createHash('sha256'); for (const f of files) hash.update(f).update(read(at('public', f)));
+  const version = hash.digest('hex').slice(0, 10); put(at('site/version.txt'), version);
+  for (const f of files) put(at('site', f), f === 'index.html' ? String(read(at('public', f))).replace('"style.css"', `"style.css?v=${version}"`).replace('"lock.js"', `"lock.js?v=${version}"`) : read(at('public', f)));
   fs.copyFileSync(at('keys/team.json'), at('site/team.json'));
   put(at('site/stats.enc'), v.lock(key, 'stats', { ...kept, checkedAt: now.fetchedAt, matches, error: null, selected, photos: {}, canEdit: false }));
   put(at('site/extras.enc'), v.lock(key, 'site-extras', { ...extras, ...(token && repo ? { ask: { token, repo } } : {}) }));
