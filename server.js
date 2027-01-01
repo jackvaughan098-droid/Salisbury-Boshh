@@ -59,8 +59,6 @@ async function ea(endpoint, params) {
 
 const crests = (team, info) => [...new Set([team, info?.customKit?.selectedKitType === '1' ? info?.customKit?.crestAssetId : info?.teamId,
   info?.customKit?.crestAssetId, info?.teamId].filter(x => n(x) > 0).map(String))];
-// Our own badge is the custom one picked in the game, not the real team EA files the club under.
-const badge = info => n(info.customKit?.crestAssetId) > 0 ? [String(info.customKit.crestAssetId)] : crests(null, info);
 
 async function search(name) {
   const rows = await ea('allTimeLeaderboard/search', { clubName: name, maxResultCount: 50 });
@@ -145,7 +143,7 @@ async function pull(cfg) {
     fetchedAt: Date.now(), missing,
     club: o || i ? {
       name: i?.name || cfg.clubName, stadium: i?.customKit?.stadName || prev.club?.stadium || '',
-      crests: i ? badge(i) : prev.club?.crests || [], tier: found.value || prev.club?.tier || 0,
+      crests: i ? crests(null, i) : prev.club?.crests || [], tier: found.value || prev.club?.tier || 0,
       ...(o ? { wins: n(o.wins), ties: n(o.ties), losses: n(o.losses), goals: n(o.goals), against: n(o.goalsAgainst),
         streak: n(o.wstreak), unbeaten: n(o.unbeatenstreak), skill: n(o.skillRating) }
         : (({ wins, ties, losses, goals, against, streak, unbeaten, skill }) => ({ wins, ties, losses, goals, against, streak, unbeaten, skill }))(prev.club || {})),

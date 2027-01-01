@@ -51,7 +51,7 @@ function head() {
     D.error && `EA could not be reached just now (${D.error}). Showing the last saved stats.`,
     !D.error && D.missing?.length && `EA did not send everything this time. Possibly out of date: ${D.missing.join(', ')}.`, notice,
   ].filter(Boolean);
-  top_.innerHTML = `<div class="bar"><div class="row">${crest(D.club.crests, D.club.name)}<span class="who"><span class="name">${esc(D.club.name)}</span>${window.STATIC ? `<span class="checked">Last checked ${checked()}</span>` : ''}</span>
+  top_.innerHTML = `<div class="bar"><div class="row"><span class="who"><span class="name">${esc(D.club.name)}</span>${window.STATIC ? `<span class="checked">Last checked ${checked()}</span>` : ''}</span>
     <span class="when">${preview || window.STATIC ? '' : mins < 1 ? 'Updated just now' : `Updated ${plural(mins, 'minute')} ago`}</span>
     ${D.canEdit ? '<button id="edit">Change squad</button>' : ''}${preview ? '' : `<button id="refresh" class="go" ${busy ? 'disabled' : ''}>${busy ? window.STATIC?.ask ? 'Asking EA…' : 'Refreshing…' : window.STATIC?.ask ? '<span class="wide">Get new games</span><span class="short">New games</span>' : 'Refresh'}</button>`}</div>
     <nav class="tabs" aria-label="Sections">${sections.map(([l]) => button('', key(l), l, key(l) === lit)).join('')}</nav>
