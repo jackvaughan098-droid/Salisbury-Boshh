@@ -60,8 +60,17 @@ function head() {
   for (const [bar, on] of [[$('.tabs'), $('.tabs [aria-current]')], [$('.subs'), $('.subs [aria-current]')]]) if (on) bar.scrollLeft = on.offsetLeft - bar.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
 }
 
+// How many real players each side had. Red when the other team had more.
+const sides = m => m.us?.players && m.them?.players ? [m.us.players, m.them.players] : null;
+const outnumbered = m => { const s = sides(m); return !!s && s[0] < s[1]; };
+const heads = m => { const s = sides(m); return s ? `<span class="heads${s[0] < s[1] ? ' out4' : ''}">${s[0] < s[1] ? 'Outnumbered' : s[0] > s[1] ? 'Extra players' : 'Even sides'}<i>Us ${s[0]} v ${s[1]} Them</i></span>` : ''; };
+function tally() {
+  const all = D.matches.filter(sides), few = all.filter(outnumbered); if (!few.length) return '';
+  const c = r => few.filter(m => m.result === r).length;
+  return `<p class="cap2 lift">Outnumbered in <b>${few.length} of the ${plural(all.length, 'game')}</b> saved: won ${c('W')}, drew ${c('D')}, lost ${c('L')}.</p>`;
+}
 const matchRow = (m, raw, p = raw && view(raw)) => `<button class="match" data-tab="match-${esc(m.id)}"><span class="r ${m.result}" title="${{ W: 'Win', L: 'Loss', D: 'Draw' }[m.result]}">${m.result}</span>${crest(m.crests, m.opponent)}
-  <div><b>${esc(m.opponent)}</b><small>${kinds[m.type]}, ${date(m.time)}${m.quit ? ', ended early' : ''}</small><small>${p
+  <div><b>${esc(m.opponent)}</b>${heads(m)}<small>${kinds[m.type]}, ${date(m.time)}${m.quit ? ', ended early' : ''}</small><small>${p
     ? `${archetype(p) ? archetype(p) + ', rated' : 'Rated'} ${p.rating.toFixed(1)}, ${plural(p.goals, 'goal')}, ${plural(p.assists, 'assist')}, ${p.passes} of ${p.passTries} passes, ${plural(p.tackles, 'tackle')} won${p.saves ? `, ${plural(p.saves, 'save')}` : ''}${p.motm ? ', player of the match' : ''}`
     : m.players.filter(x => x.goals).map(x => esc(x.name) + (x.goals > 1 ? ` ×${x.goals}` : '')).join(', ')}</small></div>
   <span class="sc">${m.gf}–${m.ga}</span></button>`;
@@ -86,7 +95,7 @@ function club() {
   <div class="squad">${ps.map(m => `<button class="card" data-tab="${esc(m.name)}"><div class="pic">${pic(m.name)}</div><div class="cap">${m.games ? `<i class="rate">${m.rating.toFixed(1)}</i>` : ''}<b>${esc(m.name)}</b><span>${m.games ? `${plural(m.goals, 'goal')}, ${plural(m.assists, 'assist')}` : 'No games this season'}</span></div></button>`).join('')}</div></section>`;
   const season = `<section class="band alt"><h2>This season, side by side</h2><div class="scroll"><table><thead><tr><th>Player</th>${COLS.map(([l]) => `<th>${l}</th>`).join('')}</tr></thead>
   <tbody>${ps.map(m => `<tr><td><button data-tab="${esc(m.name)}">${esc(m.name)}</button></td>${COLS.map(c => `<td>${value(m, c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${ps.filter(m => bundled(m.name)).map(m => `<p class="cap2">${esc(m.name)}’s season totals include the AI players.</p>`).join('')}</section>`;
-  const recent = `<section class="band alt"><h2>Recent matches</h2><p class="cap2" style="margin:-8px 0 16px">Open a match for everyone’s stats.</p><div>${D.matches.slice(0, 15).map(m => matchRow(m)).join('') || '<p>No matches yet. Play one and refresh.</p>'}</div></section>`;
+  const recent = `<section class="band alt"><h2>Recent matches</h2><p class="cap2" style="margin:-8px 0 16px">Open a match for everyone’s stats.</p>${tally()}<div>${D.matches.slice(0, 15).map(m => matchRow(m)).join('') || '<p>No matches yet. Play one and refresh.</p>'}</div></section>`;
   return [['Home', banner + (inForm() || squad) + latest() + shame(true)], ['Squad', squad + season], ['Matches', (D.matches.length ? X.paper(D.matches[0], true) : '') + recent],
     ['10p counter', X.fines()], ['Versus', X.tape()], ['Jinx', X.jinx()], ['Shame', shame()], ['Records', records()]].filter(p => p[1]);
 }
@@ -95,7 +104,7 @@ function club() {
 function latest() {
   const [m, ...rest] = D.matches; if (!m) return '';
   const { head, star } = X.report(m), face = star && shown().find(x => eq(x.name, star.name))?.name;
-  return `<section class="band"><h2>Recent games</h2><div class="latest${rest.length ? '' : ' alone'}"><button class="lead" data-tab="match-${esc(m.id)}">${face ? `<span class="face">${pic(face)}</span>` : ''}<span class="what"><small>${{ W: 'Won', L: 'Lost', D: 'Drew' }[m.result]} against ${esc(m.opponent)}, ${date(m.time)}</small><strong>${m.gf}–${m.ga}</strong><b>${esc(head)}</b></span></button>
+  return `<section class="band"><h2>Recent games</h2><div class="latest${rest.length ? '' : ' alone'}"><button class="lead" data-tab="match-${esc(m.id)}">${face ? `<span class="face">${pic(face)}</span>` : ''}<span class="what"><small>${{ W: 'Won', L: 'Lost', D: 'Drew' }[m.result]} against ${esc(m.opponent)}, ${date(m.time)}</small>${heads(m)}<strong>${m.gf}–${m.ga}</strong><b>${esc(head)}</b></span></button>
   ${rest.length ? `<div>${rest.slice(0, 3).map(x => matchRow(x)).join('')}</div>` : ''}</div><button class="go more" data-tab="" data-sub="matches">See all matches</button></section>`;
 }
 
@@ -280,7 +289,7 @@ function game(m) {
   const slim = `<div class="slim"><div>${home}<b>${esc(D.club.name)} <em>${m.gf}–${m.ga}</em> ${esc(m.opponent)}</b></div></div>`;
   const banner = `<section class="band court">${lines}${home}
   <div class="score"><h1>${esc(D.club.name)}</h1><span class="big">${m.gf}–${m.ga}</span><h1>${esc(m.opponent)}</h1></div>
-  <div class="facts"><span class="form"><span class="r ${m.result}">${m.result}</span>${{ W: 'Win', L: 'Loss', D: 'Draw' }[m.result]}${m.quit ? ', ended early' : ''}</span><span>${kinds[m.type]}</span><span>${date(m.time)}</span></div><button class="go sharer" data-share="${esc(m.id)}">Make a share picture</button></section>`;
+  <div class="facts"><span class="form"><span class="r ${m.result}">${m.result}</span>${{ W: 'Win', L: 'Loss', D: 'Draw' }[m.result]}${m.quit ? ', ended early' : ''}</span><span>${kinds[m.type]}</span><span>${date(m.time)}</span>${heads(m)}</div><button class="go sharer" data-share="${esc(m.id)}">Make a share picture</button></section>`;
   const cards = `<section class="band"><div class="squad few" style="margin-top:0">${ps.map(p => `<button class="card" data-tab="${esc(member(p))}"><div class="pic">${pic(member(p))}</div><div class="cap"><i class="rate">${p.rating.toFixed(1)}</i><b>${esc(p.name)}</b><span>${plural(p.goals, 'goal')}, ${plural(p.assists, 'assist')}${p.motm ? ', player of the match' : ''}</span></div></button>`).join('')}</div></section>`;
   const sheet = `<section class="band alt"><h2>Who did what</h2>${any.length ? toggle() : ''}<div class="scroll"><table class="sheet"><thead><tr><th>Stat</th>${ps.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr></thead>${ROWS.map(([g, ...rs]) => `<tbody><tr><th colspan="${ps.length + 1}" class="group">${g}</th></tr>${rs.map(row).join('')}</tbody>`).join('')}</table></div>
   <p class="cap2">Highlighted numbers led the squad.${any.length ? solo ? ` ${esc(any[0].name)}’s numbers leave out the AI players.` : ` ${esc(any[0].name)}’s goals, assists, shots, passes and tackles include the AI players. The other rows are always the pro alone.` : ''}</p></section>`;
