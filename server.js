@@ -239,7 +239,7 @@ else http.createServer(async (req, res) => {
       return json(200, roster(await ea('members/stats', { clubId: id }).catch(e => { throw bad(`Could not reach EA: ${e.cause?.code || e.message}`, 502); })));
     }
     const photo = /^\/photos\/([0-9a-f]{16}\.jpg)$/.exec(url.pathname);
-    const asset = { '/': 'index.html', '/app.js': 'app.js', '/fire.js': 'fire.js', '/blurbs.js': 'blurbs.js', '/extras.js': 'extras.js', '/demo.js': 'demo.js', '/style.css': 'style.css' }[url.pathname];
+    const asset = { '/': 'index.html', '/app.js': 'app.js', '/fire.js': 'fire.js', '/blurbs.js': 'blurbs.js', '/extras.js': 'extras.js', '/goals.js': 'goals.js', '/demo.js': 'demo.js', '/style.css': 'style.css' }[url.pathname];
     const file = photo ? photoPath(photo[1]) : asset && path.join(PUB, asset);
     if (!file || !fs.existsSync(file)) throw bad('Not found', 404);
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)], 'cache-control': photo ? 'max-age=31536000' : 'no-cache', 'x-content-type-options': 'nosniff' });

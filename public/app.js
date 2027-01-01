@@ -28,7 +28,7 @@ const plural = (v, w) => `${v} ${w}${v === 1 ? '' : 's'}`;
 const date = t => new Date(t * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 const kinds = { leagueMatch: 'League', playoffMatch: 'Playoff', friendlyMatch: 'Friendly' };
 const eq = (a, b) => a.toLowerCase() === b.toLowerCase();
-let X = null;
+let X = null, G = null;
 let D = null, busy = false, editing = false, notice = '';
 const shown = () => D.selected?.length ? D.members.filter(m => D.selected.some(s => eq(s, m.name))) : D.members;
 // The address is "#/section" for the club, or "#name/section" for a player or match. Pages are lists of [section name, html].
@@ -97,7 +97,7 @@ function club() {
   <tbody>${ps.map(m => `<tr><td><button data-tab="${esc(m.name)}">${esc(m.name)}</button></td>${COLS.map(c => `<td>${value(m, c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${ps.filter(m => bundled(m.name)).map(m => `<p class="cap2">${esc(m.name)}’s season totals include the AI players.</p>`).join('')}</section>`;
   const recent = `<section class="band alt"><h2>Recent matches</h2><p class="cap2" style="margin:-8px 0 16px">Open a match for everyone’s stats.</p>${tally()}<div>${D.matches.slice(0, 15).map(m => matchRow(m)).join('') || '<p>No matches yet. Play one and refresh.</p>'}</div></section>`;
   return [['Home', banner + (inForm() || squad) + latest() + shame(true)], ['Squad', squad + season], ['Matches', (D.matches.length ? X.paper(D.matches[0], true) : '') + recent],
-    ['10p counter', X.fines()], ['Versus', X.tape()], ['Jinx', X.jinx()], ['Shame', shame()], ['Records', records()]].filter(p => p[1]);
+    ['10p counter', X.fines()], ['Goals', G.page()], ['Versus', X.tape()], ['Jinx', X.jinx()], ['Shame', shame()], ['Records', records()]].filter(p => p[1]);
 }
 
 // Home page highlight: the newest game with its headline, then the three before it.
@@ -316,18 +316,18 @@ function draw() {
   const parts = $('.parts .switch'), on = $('.parts [aria-current]'); if (on) parts.scrollLeft = on.offsetLeft - parts.offsetLeft - (parts.clientWidth - on.offsetWidth) / 2;
 }
 async function load(quiet) {
-  if (busy) return; busy = true; const old = D; if (!quiet) notice = '';
+  if (busy || G.saving()) return; busy = true; const old = D; if (!quiet) notice = '';
   if (D?.club && !editing && !quiet) head();
   try { D = preview || (demo ? demoData() : window.STATIC ? await window.STATIC() : await api('/api/data')); } catch (e) {
     busy = false;
     if (D?.club) { notice = window.STATIC ? 'Could not get the latest just now. Check your connection, then refresh.' : 'The page’s server is not running. Start it again, then refresh.'; return head(); }
     main.innerHTML = `<div class="band load"><p>${window.STATIC ? 'Could not load the stats. Check your connection, then reload.' : 'The page’s server did not answer. Start it again, then reload.'}</p></div>`; return;
   }
-  busy = false; if (editing) return;
+  busy = false; if (editing) return; if (old && G.saving()) D.goals = old.goals;
   const last = D.matches?.[0];
   if (old?.matches && last && !old.matches.some(m => m.id === last.id)) notice = `New result: ${D.club.name} ${last.gf}–${last.ga} ${last.opponent}.`;
-  const key = d => JSON.stringify([d?.matches, d?.members, d?.error, d?.missing]);
-  if (quiet && D.club && key(old) === key(D)) head(); else draw();
+  const key = d => JSON.stringify([d?.matches, d?.members, d?.error, d?.missing, d?.goals]);
+  if (quiet && D.club && (key(old) === key(D) || G.hold())) head(); else draw();
 }
 // On the shared website: start an update on GitHub, which takes about a minute, then show what it found.
 async function fetchGames() {
@@ -352,6 +352,7 @@ document.addEventListener('click', async e => {
   if (b.dataset.share || b.id === 'sendform') {
     const m = b.dataset.share && D.matches.find(x => x.id === b.dataset.share); b.disabled = true;
     try { await X.share(m ? await X.resultCard(m) : await X.formCard(form()[0]), m ? 'result' : 'in-form', preview); } finally { b.disabled = false; } return; }
+  if (G.click(b)) return;
   if (b.id === 'seal') { keep(''); const y = scrollY; draw(); scrollTo(0, y); $('.cover').focus({ preventScroll: true }); return; }
   if (b.dataset.solo !== undefined) { solo = !!b.dataset.solo; try { localStorage.solo = solo ? '1' : ''; } catch {} const y = scrollY; draw(); scrollTo(0, y); $(`[data-solo="${solo ? 1 : ''}"]`)?.focus({ preventScroll: true }); return; }
   try {
@@ -370,11 +371,12 @@ document.addEventListener('click', async e => {
   } catch (err) { b.disabled = false; $('#msg').textContent = err.message; }
 });
 document.addEventListener('submit', async e => {
-  e.preventDefault(); const q = $('#q').value.trim(); if (!q) return; $('#msg').textContent = 'Searching…';
+  e.preventDefault(); if (G.submit(e.target)) return; const q = $('#q').value.trim(); if (!q) return; $('#msg').textContent = 'Searching…';
   try { found = await api('/api/search?q=' + encodeURIComponent(q)); setup(found.length ? '' : 'No club found with that name. Check the spelling in game.'); } catch (err) { setup(err.message); }
   $('#q').value = q;
 });
 document.addEventListener('change', async e => {
+  if (G.change(e.target)) return;
   if (e.target.dataset.duo) { const i = e.target.dataset.duo; X.setDuo(+i, e.target.value); $('#tape').outerHTML = X.tape(); $('#duo' + i).focus({ preventScroll: true }); return; }
   if (e.target.id !== 'photo' || !e.target.files[0]) return; const name = tab();
   try { const image = await shrink(e.target.files[0]); D.photos[name] = preview ? image : (await api('/api/photo', { player: name, image })).url; notice = ''; }
@@ -387,6 +389,8 @@ document.addEventListener('mouseover', show); document.addEventListener('focusin
 addEventListener('hashchange', () => { if (D && !editing && path() !== drawn) draw(); });
 // While the page is open and in view, look for a new game every two minutes, and on coming back to it.
 const check = () => { if (!preview && !demo && D?.club && !editing && !document.hidden) load(true); };
+// A browser still holding the old front door won't have loaded goals.js yet, so that one tab waits.
+G = typeof GOALS === 'undefined' ? { page: () => '', click: () => false, submit: () => false, change: () => false, hold: () => false, saving: () => false } : GOALS({ data: () => D, esc, pic, plural, shown, redraw: () => draw(), reload: () => load(true), preview });
 X = EXTRAS({ data: () => D, esc, pic, plural, own, bundled, shown, eq });
 setInterval(check, 120_000); document.addEventListener('visibilitychange', check);
 load();

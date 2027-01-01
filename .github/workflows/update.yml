@@ -1,4 +1,6 @@
 name: Update stats
+# The page finds its own request by this tag.
+run-name: ${{ inputs.tag && format('Update stats {0}', inputs.tag) || 'Update stats' }}
 on:
   schedule:
     # Safety net. EA only keeps the last ten games of each type, so a long night could push some out.
@@ -11,11 +13,20 @@ on:
     branches: [main]
     paths-ignore: ['history/**', 'keys/**', '*.enc', 'README.md']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Set by the page, leave empty
+        required: false
+      post:
+        description: Set by the page, leave empty
+        required: false
 permissions:
   contents: read
 concurrency:
   group: update
   cancel-in-progress: false
+  # Several people can vote at once, so let them wait in line instead of dropping all but the last.
+  queue: max
 jobs:
   update:
     runs-on: ubuntu-latest
@@ -32,6 +43,7 @@ jobs:
           TEAM_PASSWORD: ${{ secrets.TEAM_PASSWORD }}
           OLD_TEAM_PASSWORD: ${{ secrets.OLD_TEAM_PASSWORD }}
           UPDATE_TOKEN: ${{ secrets.UPDATE_TOKEN }}
+          POST: ${{ inputs.post }}
       - name: Save new games
         run: |
           git add -A history keys inbox '*.enc' 2>/dev/null || git add -A

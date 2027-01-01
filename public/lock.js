@@ -12,12 +12,14 @@
   const newest = async () => (await (await get('version.txt')).text()).trim();
   const restyle = v => new Promise(ok => { const old = document.querySelector('link[href^="style.css"]'); if (old.getAttribute('href') === 'style.css?v=' + v) return ok(); const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'style.css?v=' + v; l.onload = () => { old.remove(); ok(); }; l.onerror = ok; old.after(l); });
 
-  // Starts the update on GitHub and waits for it to finish.
-  async function ask4games({ token, repo }) {
+  // Starts the update on GitHub and waits for it to finish. Each request carries its own tag, so two people pressing at once don't get mixed up.
+  // A post is a goal or a vote, locked with the team key before it leaves this device.
+  async function ask4games({ token, repo }, post) {
+    const tag = [...crypto.getRandomValues(new Uint8Array(6))].map(x => x.toString(16).padStart(2, '0')).join('');
     const api = (p, body) => fetch(`https://api.github.com/repos/${repo}/actions/workflows/update.yml/${p}`, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { accept: 'application/vnd.github+json', authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) });
-    const latest = async () => { const r = await api('runs?event=workflow_dispatch&per_page=1'); if (!r.ok) throw new Error('refused'); return (await r.json()).workflow_runs[0]; };
-    const before = (await latest())?.id, r = await api('dispatches', { ref: 'main' }); if (!r.ok) throw new Error('refused');
-    for (let i = 0; i < 45; i++) { await new Promise(r => setTimeout(r, 4000)); const run = await latest().catch(() => null); if (run && run.id !== before && run.status === 'completed') { if (run.conclusion !== 'success') throw new Error('failed'); return; } }
+    const mine = async () => { const r = await api('runs?event=workflow_dispatch&per_page=30'); if (!r.ok) throw new Error('refused'); return (await r.json()).workflow_runs.find(x => `${x.display_title} ${x.name}`.includes(tag)); };
+    const r = await api('dispatches', { ref: 'main', inputs: { tag, ...(post && { post }) } }); if (!r.ok) throw new Error('refused');
+    for (let i = 0; i < 45; i++) { await new Promise(r => setTimeout(r, 4000)); const run = await mine().catch(() => null); if (run?.status === 'completed') { if (run.conclusion !== 'success') throw new Error('failed'); return; } }
     throw new Error('slow');
   }
   async function enter(raw) {
@@ -27,9 +29,18 @@
     let first = stats;
     window.BLURBS = extras.blurbs; window.NAMES = extras.names;
     window.STATIC = async () => { if (!first && store.team && await newest().catch(() => version) !== version) { location.reload(); return new Promise(() => {}); } const d = first || await unlock(key, 'stats', 'stats.enc?t=' + Date.now()); first = null; return { ...d, photos }; };
-    if (extras.ask) window.STATIC.ask = () => ask4games(extras.ask);
+    if (extras.ask) {
+      window.STATIC.ask = () => ask4games(extras.ask);
+      window.STATIC.post = async value => {
+        const k = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']), iv = crypto.getRandomValues(new Uint8Array(12)), zip = await new Response(new Blob([JSON.stringify(value)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+        const shut = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: text('post') }, k, zip));
+        await ask4games(extras.ask, btoa(String.fromCharCode(...iv, ...shut)));
+        const { goals } = await unlock(key, 'stats', 'stats.enc?t=' + Date.now()), has = id => goals?.clips.some(c => c.id === id);
+        if (value.act === 'add' ? !has(value.id) : value.act === 'remove' ? has(value.clip) : !Object.values(goals?.votes || {}).some(v => v[value.by] === value.clip)) throw new Error('not saved');
+      };
+    }
     await restyle(version);
-    for (const f of ['fire.js', 'extras.js', 'app.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f + '?v=' + version; s.onload = ok; s.onerror = no; document.body.append(s); });
+    for (const f of ['fire.js', 'extras.js', 'goals.js', 'app.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f + '?v=' + version; s.onload = ok; s.onerror = no; document.body.append(s); });
   }
   function ask(msg = '') {
     main.innerHTML = `<section class="band court gate"><svg class="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M52 0h48v78L24 100z" fill="#29105f"/><path d="M70 0h30v44L50 100H34z" fill="#5b22d6"/><path class="beam" d="M91 0h2.5L62 100h-2.5z" fill="#c6f72f"/></svg>
