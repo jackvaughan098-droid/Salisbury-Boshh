@@ -1,0 +1,46 @@
+// The front door. The password opens the team key, and the team key opens the stats, photos and names.
+// Nothing is sent anywhere: it is all worked out on this device.
+(async () => {
+  const main = document.querySelector('#main'), text = s => new TextEncoder().encode(s), bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const aes = raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+  const open = (key, name, buf) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12), additionalData: text(name) }, key, buf.slice(12));
+  const get = async f => { const r = await fetch(f, { cache: 'no-cache' }); if (!r.ok) throw new Error('offline'); return r; };
+  const unlock = async (key, name, file) => { const buf = new Uint8Array(await (await get(file)).arrayBuffer()), zip = await open(key, name, buf); return new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'))).json(); };
+  const store = (() => { try { return localStorage; } catch { return {}; } })();
+
+  async function enter(raw) {
+    const key = await aes(raw), stats = await unlock(key, 'stats', 'stats.enc'), extras = await unlock(key, 'site-extras', 'extras.enc');
+    const photos = {}; for (const [name, b64] of Object.entries(extras.photos)) photos[name] = URL.createObjectURL(new Blob([bytes(b64)], { type: 'image/jpeg' }));
+    let first = stats;
+    window.BLURBS = extras.blurbs; window.NAMES = extras.names;
+    window.STATIC = async () => { const d = first || await unlock(key, 'stats', 'stats.enc'); first = null; return { ...d, photos }; };
+    for (const f of ['fire.js', 'extras.js', 'app.js']) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = f; s.onload = ok; s.onerror = no; document.body.append(s); });
+  }
+  function ask(msg = '') {
+    main.innerHTML = `<section class="band court gate"><svg class="lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M52 0h48v78L24 100z" fill="#29105f"/><path d="M70 0h30v44L50 100H34z" fill="#5b22d6"/><path class="beam" d="M91 0h2.5L62 100h-2.5z" fill="#c6f72f"/></svg>
+      <form class="setup"><h1>Team sheet only</h1><p class="facts"><label for="pw">What’s the team password?</label></p>
+      <div class="pw"><input id="pw" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required><button type="button" id="peek" aria-pressed="false">Show</button></div>
+      <label class="stay"><input type="checkbox" id="stay" checked>Keep me signed in on this device</label>
+      <button class="go" id="in">Let me in</button><p id="msg" role="status"></p></form></section>`;
+    const $ = s => main.querySelector(s), say = m => $('#msg').textContent = m; say(msg);
+    $('#peek').onclick = e => { const on = $('#pw').type === 'password'; $('#pw').type = on ? 'text' : 'password'; e.target.textContent = on ? 'Hide' : 'Show'; e.target.setAttribute('aria-pressed', on); };
+    $('form').onsubmit = async e => {
+      e.preventDefault(); const b = $('#in'); b.disabled = true; say('Checking…');
+      let t; try { t = await (await get('team.json')).json(); } catch { b.disabled = false; return say('Could not connect. Try again in a moment.'); }
+      try {
+        const base = await crypto.subtle.importKey('raw', text($('#pw').value.normalize('NFKC').trim()), 'PBKDF2', false, ['deriveBits']);
+        const raw = new Uint8Array(await open(await aes(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(t.salt), iterations: t.rounds }, base, 256)), 'team', bytes(t.key)));
+        const stay = $('#stay').checked; say('You’re in. Loading the stats…');
+        try { await enter(raw); } catch { b.disabled = false; return say('The password is right, but the stats did not load. Try again in a moment.'); }
+        if (stay) try { store.team = btoa(String.fromCharCode(...raw)); } catch {}
+      } catch { b.disabled = false; say('That’s not it. Check the spelling, or ask the gaffer.'); $('#pw').select(); }
+    };
+    $('#pw').focus();
+  }
+  if (!window.crypto?.subtle || !window.DecompressionStream) { main.innerHTML = '<div class="band load"><h2>This browser is too old</h2><p>Update it, or open the page on another device.</p></div>'; return; }
+  if (!store.team) return ask();
+  try { await enter(bytes(store.team)); } catch (e) {
+    if (e.name === 'OperationError') { delete store.team; return ask('The password has changed. Ask for the new one.'); }
+    main.innerHTML = '<div class="band load"><h2>Could not load the stats</h2><p>Check your connection, then reload the page.</p></div>';
+  }
+})();

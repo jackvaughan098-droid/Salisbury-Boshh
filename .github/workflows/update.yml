@@ -1,0 +1,61 @@
+name: Update stats
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  push:
+    branches: [main]
+    paths-ignore: ['history/**', 'keys/**', '*.enc', 'README.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: update
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      deploy: ${{ steps.site.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: run
+        run: node update.js
+        env:
+          TEAM_PASSWORD: ${{ secrets.TEAM_PASSWORD }}
+          OLD_TEAM_PASSWORD: ${{ secrets.OLD_TEAM_PASSWORD }}
+      - name: Save new games
+        run: |
+          git add -A history keys inbox '*.enc' 2>/dev/null || git add -A
+          if git diff --cached --quiet; then echo "Nothing new to save"; exit 0; fi
+          git config user.name "Stats updater"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Save new games"
+          git pull -q --rebase && git push -q
+      - name: Put the website online only once the project is public
+        id: site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGED: ${{ steps.run.outputs.changed }}
+        run: |
+          private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)
+          if [ "$private" = false ] && { [ "$CHANGED" = true ] || [ "$GITHUB_EVENT_NAME" != schedule ]; }; then echo deploy=true >> "$GITHUB_OUTPUT"; fi
+      - if: steps.site.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: update
+    if: needs.update.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.page.outputs.page_url }}
+    steps:
+      - id: page
+        uses: actions/deploy-pages@v4
