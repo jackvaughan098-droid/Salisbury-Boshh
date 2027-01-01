@@ -37,6 +37,9 @@ jobs:
       deploy: ${{ steps.site.outputs.deploy }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The newest copy when its turn comes, not the one from when it joined the queue. Otherwise two quick votes clash.
+          ref: main
       - id: run
         run: node update.js
         env:
