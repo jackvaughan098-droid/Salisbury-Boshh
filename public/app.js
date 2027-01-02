@@ -333,9 +333,19 @@ function draw() {
   if (!D.club) { top_.innerHTML = ''; main.innerHTML = `<div class="band load"><h2>EA could not be reached</h2><p>${esc(D.error)}. There are no saved stats yet, so there is nothing to show.</p><p style="margin-top:20px"><button class="go" id="refresh">Try again</button></p></div>`; return; }
   const t = who(), m = match(); drawn = path(); sections = club(); pages = m ? game(m) : t ? player(t) : sections; head();
   const now = page()[0], html = page()[1];
-  main.innerHTML = t && !m ? `<div class="faces-bar"><nav class="faces-row" aria-label="Players">${byGames().map(x => `<button data-tab="${esc(x.name)}" data-sub="${key(now)}" ${x.name === t ? 'aria-current="page"' : ''}><span>${pic(x.name)}</span><b>${esc(x.name)}</b></button>`).join('')}</nav></div>
+  main.innerHTML = t && !m ? `<div class="faces-bar"><div class="squad-top"><h2>The squad</h2><button id="starttour" class="go"><i aria-hidden="true"></i>Tour the squad</button></div><nav class="faces-row" aria-label="Players">${byGames().map(x => `<button data-tab="${esc(x.name)}" data-sub="${key(now)}" ${x.name === t ? 'aria-current="page"' : ''}><span>${pic(x.name)}</span><b>${esc(x.name)}</b></button>`).join('')}</nav></div>
   <div class="profile"><nav class="parts" aria-label="${esc(t)}">${pages.map(([l]) => button(t, key(l), l, l === now)).join('')}</nav><div>${html}</div></div>` : html;
   light();
+}
+// The 3D tour. It is a big download, so nothing is fetched until someone asks for it.
+async function tour() {
+  const c = D.club, ps = byGames().filter(m => m.games), last = D.matches[0], top = k => Math.max(...ps.map(m => m[k])), real = n => Object.entries(NAMES).find(([x]) => eq(x, n))?.[1];
+  const src = document.querySelector('script[src*="app.js"]').src;
+  if (!window.squadTour) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = src.replace('app.js', 'tour.js'); s.onload = ok; s.onerror = () => { s.remove(); no(); }; document.body.append(s); });
+  window.squadTour({ club: c.name, goals: c.goals || add(ps, 'goals'), line: [c.tier && (c.tier === 1 ? 'Elite Division' : `Division ${c.tier - 1}`), c.wins !== undefined && `${plural(c.wins, 'win')}, ${plural(c.ties, 'draw')}, ${c.losses} ${c.losses === 1 ? 'loss' : 'losses'}`].filter(Boolean).join('. '),
+    board: last && { gf: last.gf, ga: last.ga, r: last.result, opp: last.opponent },
+    players: ps.map(m => ({ name: m.name, title: title(m.name), sur: real(m.name)?.[2] || real(m.name)?.[0] || m.name, photo: D.photos[m.name], blurb: blurb(m), nums: [['games', 'games'], ['goals', 'goals'], ['assists', 'assists'], ['rating', 'rating']].map(([k, l]) => [k === 'rating' ? m[k].toFixed(1) : m[k], l, m[k] === top(k)]) })) },
+  name => { const to = link(name, ''); if (preview) at = to; else location.hash = to; draw(); scrollTo(0, 0); });
 }
 async function load(quiet) {
   if (busy || G.saving()) return; busy = true; const old = D; if (!quiet) notice = '';
@@ -374,6 +384,7 @@ document.addEventListener('click', async e => {
   if (b.dataset.share || b.id === 'sendform') {
     const m = b.dataset.share && D.matches.find(x => x.id === b.dataset.share); b.disabled = true;
     try { await X.share(m ? await X.resultCard(m) : await X.formCard(form()[0]), m ? 'result' : 'in-form', preview); } finally { b.disabled = false; } return; }
+  if (b.id === 'starttour') { b.disabled = true; try { await tour(); } catch { notice = 'The tour could not load. Check your connection, then try again.'; head(); } finally { b.disabled = false; } return; }
   if (G.click(b)) return;
   if (b.id === 'seal') { keep(''); const y = scrollY; draw(); scrollTo(0, y); $('.cover').focus({ preventScroll: true }); return; }
   if (b.dataset.solo !== undefined) { solo = !!b.dataset.solo; try { localStorage.solo = solo ? '1' : ''; } catch {} const y = scrollY; draw(); scrollTo(0, y); $(`[data-solo="${solo ? 1 : ''}"]`)?.focus({ preventScroll: true }); return; }
