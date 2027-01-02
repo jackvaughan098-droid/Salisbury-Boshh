@@ -105,6 +105,33 @@ function bars(m) {
     return `<div class="${best ? 'best' : ''}"><span>${c[0]}</span><b>${value(m, c)}</b><em>${!m.games || all.length < 2 ? '' : best ? (tied ? 'Joint best' : 'Best in squad') : (tied ? 'Joint ' : '') + nth(n)}</em><div><i style="width:${m.games && top > 0 ? v(m, c) / top * 100 : 0}%"></i></div></div>`; }).join('')}</div>`;
 }
 
+// The month calendar on the Matches page. Picking a day swaps the list under it for that day's games.
+// Until someone moves it, it opens on the month of the newest game, so it is never empty.
+let calMonth = '', calDay = '';
+const two = n => String(n).padStart(2, '0'), dayKey = d => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+const playedOn = m => dayKey(new Date(m.time * 1000)), dayOf = k => { const [y, m, d = 1] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const record = ms => { const c = r => ms.filter(m => m.result === r).length; return `${plural(ms.length, 'game')}: won ${c('W')}, drew ${c('D')}, lost ${c('L')}`; };
+const longDay = (k, more) => dayOf(k).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', ...more });
+function calendar() {
+  if (!D.matches.length) return '';
+  const today = dayKey(new Date()), newest = playedOn(D.matches[0]).slice(0, 7), oldest = playedOn(D.matches[D.matches.length - 1]).slice(0, 7), end = [newest, today.slice(0, 7)].sort()[1];
+  const now = calMonth || newest, first = dayOf(now), y = first.getFullYear(), mo = first.getMonth(), step = n => dayKey(new Date(y, mo + n, 1)).slice(0, 7);
+  const days = {}; for (const m of [...D.matches].reverse()) if (playedOn(m).startsWith(now)) (days[playedOn(m)] ??= []).push(m);
+  const cells = Array.from({ length: new Date(y, mo + 1, 0).getDate() }, (_, i) => {
+    const k = `${now}-${two(i + 1)}`, ms = days[k], at = k === today ? ' today' : '';
+    return ms ? `<button class="day${at}" data-day="${k}" aria-pressed="${k === calDay}" aria-label="${esc(`${longDay(k)}, ${record(ms)}`)}"><b>${i + 1}</b><span>${ms.map(m => `<i class="${m.result}">${m.gf}–${m.ga}</i>`).join('')}</span></button>` : `<div class="day${at}"><b>${i + 1}</b></div>`; });
+  const all = Object.values(days).flat(), go = (to, label, off) => `<button data-month="${to}" class="${label === 'Next month' ? 'next' : 'prev'}" aria-label="${label}" ${off ? 'disabled' : ''}></button>`;
+  return `<section class="band" id="cal"><div class="cal-top"><h2 aria-live="polite">${first.toLocaleDateString([], { month: 'long', year: 'numeric' })}</h2>${go(step(-1), 'Previous month', now <= oldest)}${go(step(1), 'Next month', now >= end)}</div>
+  <p class="cap2 lift">${all.length ? `${record(all)}. Pick a day to see its games.` : 'No games saved this month.'}</p>
+  <div class="cal"><div class="dows" aria-hidden="true">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<span>${d}</span>`).join('')}</div><div class="days">${'<span></span>'.repeat((first.getDay() + 6) % 7)}${cells.join('')}</div></div>
+  <p class="cap2 calkey"><span><i class="W"></i>Won</span><span><i class="D"></i>Drew</span><span><i class="L"></i>Lost</span></p></section>`;
+}
+function matchList() {
+  const ms = calDay ? D.matches.filter(m => playedOn(m) === calDay) : [];
+  if (ms.length) return `<section class="band alt" id="list"><h2>${longDay(calDay)}</h2><p class="cap2 lift">${record(ms)}. Open a match for everyone’s stats.</p><div>${ms.map(m => matchRow(m)).join('')}</div><button class="go more" data-day="">Back to recent matches</button></section>`;
+  return `<section class="band alt" id="list"><h2>Recent matches</h2><p class="cap2" style="margin:-8px 0 16px">Open a match for everyone’s stats.</p>${tally()}<div>${D.matches.slice(0, 15).map(m => matchRow(m)).join('') || '<p>No matches yet. Play one and refresh.</p>'}</div></section>`;
+}
+
 function club() {
   const c = D.club, ps = byGames(), has = c.wins !== undefined;
   const banner = `<section class="band court">${lines}<h1>${esc(c.name).split(' ').join('<br>')}</h1>
@@ -115,8 +142,7 @@ function club() {
   <div class="squad">${ps.map(m => `<button class="card" data-tab="${esc(m.name)}"><div class="pic">${pic(m.name)}</div><div class="cap">${m.games ? `<i class="rate">${m.rating.toFixed(1)}</i>` : ''}<b>${esc(m.name)}</b><span>${m.games ? `${plural(m.goals, 'goal')}, ${plural(m.assists, 'assist')}` : 'No games this season'}</span></div></button>`).join('')}</div></section>`;
   const season = `<section class="band alt"><h2>This season, side by side</h2><div class="scroll"><table><thead><tr><th>Player</th>${COLS.map(([l]) => `<th>${l}</th>`).join('')}</tr></thead>
   <tbody>${ps.map(m => `<tr><td><button data-tab="${esc(m.name)}">${esc(m.name)}</button></td>${COLS.map(c => `<td>${value(m, c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${ps.filter(m => bundled(m.name)).map(m => `<p class="cap2">${esc(m.name)}’s season totals include the AI players.</p>`).join('')}</section>`;
-  const recent = `<section class="band alt"><h2>Recent matches</h2><p class="cap2" style="margin:-8px 0 16px">Open a match for everyone’s stats.</p>${tally()}<div>${D.matches.slice(0, 15).map(m => matchRow(m)).join('') || '<p>No matches yet. Play one and refresh.</p>'}</div></section>`;
-  return [['Home', banner + (inForm() || squad) + latest() + shame(true)], ['Squad', ps.length && squad], ['Matches', (D.matches.length ? X.paper(D.matches[0], true) : '') + recent],
+  return [['Home', banner + (inForm() || squad) + latest() + shame(true)], ['Squad', ps.length && squad], ['Matches', (D.matches.length ? X.paper(D.matches[0], true) : '') + calendar() + matchList()],
     ['10p counter', X.fines()], ['Goals', G.page()], ['Versus', X.tape() + season], ['Jinx', X.jinx()], ['Shame', shame()], ['Records', records()]].filter(p => p[1]);
 }
 
@@ -385,6 +411,15 @@ document.addEventListener('click', async e => {
     const m = b.dataset.share && D.matches.find(x => x.id === b.dataset.share); b.disabled = true;
     try { await X.share(m ? await X.resultCard(m) : await X.formCard(form()[0]), m ? 'result' : 'in-form', preview); } finally { b.disabled = false; } return; }
   if (b.id === 'starttour') { b.disabled = true; try { await tour(); } catch { notice = 'The tour could not load. Check your connection, then try again.'; head(); } finally { b.disabled = false; } return; }
+  if (b.dataset.month || b.dataset.day !== undefined) {
+    const same = b.dataset.day === calDay, next = b.classList.contains('next'), y = scrollY;
+    if (b.dataset.month) { calMonth = b.dataset.month; calDay = ''; } else calDay = same ? '' : b.dataset.day;
+    draw(); scrollTo(0, y);
+    if (b.dataset.month) { const [back, on] = document.querySelectorAll('[data-month]'), to = next ? on : back; (to.disabled ? next ? back : on : to).focus({ preventScroll: true }); return; }
+    ($(`.day[data-day="${b.dataset.day}"]`) || $('.day[data-day]'))?.focus({ preventScroll: true });
+    // Bring the day's games into view when they are off the bottom of the screen.
+    const list = $('#list').getBoundingClientRect(); if (calDay && list.top > innerHeight - 220) scrollBy({ top: list.top - innerHeight * .55, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+    return; }
   if (G.click(b)) return;
   if (b.id === 'seal') { keep(''); const y = scrollY; draw(); scrollTo(0, y); $('.cover').focus({ preventScroll: true }); return; }
   if (b.dataset.solo !== undefined) { solo = !!b.dataset.solo; try { localStorage.solo = solo ? '1' : ''; } catch {} const y = scrollY; draw(); scrollTo(0, y); $(`[data-solo="${solo ? 1 : ''}"]`)?.focus({ preventScroll: true }); return; }

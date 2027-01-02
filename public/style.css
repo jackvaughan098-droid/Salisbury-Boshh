@@ -314,3 +314,15 @@ mark{background:var(--hot);color:var(--ink);padding:1px 8px;font-weight:800;marg
 @media(max-width:760px),(max-aspect-ratio:1/1){#tour .shade{background:linear-gradient(0deg,#020a09f2 18%,#020a09b0 42%,#020a0900 66%)}#tour .stop{align-content:end;padding-bottom:10px}#tour .stop>*{max-width:none}#tour .stop h2{font-size:clamp(40px,12vw,84px)}#tour .stop:first-of-type h2{font-size:min(20vw,20vh)}#tour .stop .blurb{font-size:19px;margin-top:8px}.nums3{gap:clamp(12px,4.4vw,22px);margin-top:12px}.nums3 b{font-size:46px}.nums3 span{font-size:15px}#tour .stop button{margin-top:14px}#tour nav button{font-size:0}#tour nav .on{flex:3;font-size:19px}#tour .ctl button{padding:0 14px}}
 @media(max-width:760px){.squad-top{margin-bottom:12px}.squad-top h2{font-size:32px}#starttour{padding:0 16px;font-size:19px;min-height:44px}}
 @media(max-height:520px) and (min-aspect-ratio:1/1){#tour .stop{inset-block-end:60px;padding-top:10px}#tour .stop h2{font-size:34px}#tour .stop button{margin-bottom:8px}#tour .stop .blurb{display:none}.nums3{margin-top:10px}.nums3 b{font-size:36px}#tour .stop button{margin-top:10px}}
+/* month calendar */
+.cal-top{display:flex;align-items:center;gap:4px;margin-bottom:22px}.cal-top h2{flex:1;margin:0}
+.cal-top button{width:52px;min-height:52px;padding:0;display:grid;place-items:center}.cal-top button:hover:enabled{background:var(--main)}.cal-top button:disabled{opacity:.3}
+.cal-top button::before{content:"";width:13px;height:13px;border:solid var(--hot);border-width:0 4px 4px 0;transform:translateX(-3px) rotate(-45deg)}.cal-top .prev::before{transform:translateX(3px) rotate(135deg)}
+.dows,.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.dows{margin-bottom:8px;font:italic 700 20px/1 var(--head);color:var(--soft)}.dows span{padding-left:12px}
+.day{min-height:112px;padding:10px 12px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;text-align:left;background:#170933}.day>b{font:italic 800 26px/1 var(--head);color:#8f78c9}
+button.day{background:var(--deep)}button.day>b{color:#fff}button.day:hover{background:var(--main)}.day[aria-pressed=true]{background:var(--main);box-shadow:inset 0 0 0 3px var(--hot)}
+.today>b{text-decoration:underline 3px var(--hot);text-underline-offset:5px}
+.day>span{display:flex;flex-wrap:wrap;gap:4px}.day i{min-width:42px;padding:4px 6px;text-align:center;font:italic 800 19px/1 var(--head);font-variant-numeric:tabular-nums}
+.calkey{display:flex;gap:20px}.calkey i{display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-1px}
+@media(max-width:760px){.dows,.days{gap:2px}.dows{font-size:17px}.dows span{padding:0;text-align:center}.day{min-height:68px;padding:7px 2px;align-items:center;gap:7px}.day>b{font-size:21px}
+.day>span{justify-content:center;gap:3px;max-width:36px}.day i{min-width:0;width:10px;height:10px;padding:0;font-size:0}.day .L{box-shadow:inset 0 0 0 2px #a58fe0}}
