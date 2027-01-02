@@ -32,7 +32,8 @@ let X = null, G = null;
 let D = null, busy = false, editing = false, notice = '';
 const shown = () => D.selected?.length ? D.members.filter(m => D.selected.some(s => eq(s, m.name))) : D.members;
 // The address is "#/section" for the club, or "#name/section" for a player or match. Pages are lists of [section name, html].
-// The club's sections are the top row. Under it: the player names in Squad, or the sections of a match.
+// The club's sections are the top row, or the bottom bar on a phone. Squad opens on the player with the most games,
+// with the players' faces across the top and that player's sections down the left.
 const path = () => preview ? at : location.hash.slice(1), link = (t, s) => encodeURIComponent(t) + (s ? '/' + s : '');
 const hash = () => { try { return decodeURIComponent(path().split('/')[0]); } catch { return ''; } };
 let pages = [], sections = [], drawn = '';
@@ -40,11 +41,28 @@ const key = label => label.toLowerCase().replace(/\W+/g, '-'), page = () => page
 const match = () => { const h = hash(); return h.startsWith('match-') && D.matches.find(m => 'match-' + m.id === h); };
 const tab = () => { const h = hash(); return shown().find(m => m.name === h) ? h : ''; };
 
+const byGames = () => [...shown()].sort((a, b) => b.games - a.games);
+// The player on screen, if any.
+const who = () => tab() || (!hash() && path().split('/')[1] === 'squad' && byGames()[0]?.name) || '';
+
 const button = (tab, sub, label, on) => `<button data-tab="${esc(tab)}" data-sub="${esc(sub)}" ${on ? 'aria-current="page"' : ''}>${esc(label)}</button>`;
 // When the shared website last asked EA: just the time today, with the day otherwise.
 const checked = () => { const t = new Date(D.checkedAt || D.fetchedAt), time = { hour: 'numeric', minute: '2-digit' }; return t.toDateString() === new Date().toDateString() ? t.toLocaleTimeString([], time) : t.toLocaleString([], { ...(Date.now() - t < 6 * 864e5 ? { weekday: 'short' } : { day: 'numeric', month: 'short' }), ...time }); };
+// The first four sections have a tab each. The others are under More, each with a line on what it is.
+const ICONS = { home: 'M3 11 12 3l9 8v10h-6v-6H9v6H3z', squad: 'M8 3 2 7l2 5 3-1v10h10V11l3 1 2-5-6-4c-1 3-7 3-8 0z', matches: 'M2 5h9v14H2zM13 5h9v14h-9z', goals: 'M3 4h18v16H3zM10 8v8l6-4z', more: 'M3 5h18v3H3zM3 10.5h18v3H3zM3 16h18v3H3z' };
+const ABOUT = { versus: 'Two players, head to head', records: 'The best and worst of every game', '10p-counter': 'Who owes what', jinx: 'Who brings the bad luck', shame: 'The wooden spoons' };
+const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="${ICONS[k]}"/></svg>`;
+function tabs(lit) {
+  const main = sections.filter(([l]) => ICONS[key(l)]), rest = sections.filter(([l]) => !ICONS[key(l)]), on = k => k === lit ? 'aria-current="page"' : '';
+  return main.map(([l]) => `<button data-tab="" data-sub="${key(l)}" ${on(key(l))}>${icon(key(l))}<span>${esc(l)}</span></button>`).join('')
+    + (rest.length ? `<div class="more-tab"><button id="more" aria-expanded="false" aria-controls="menu" ${rest.some(([l]) => key(l) === lit) ? 'aria-current="true"' : ''}>${icon('more')}<span>More</span><i></i></button>
+    <div id="menu" hidden>${rest.map(([l]) => `<button data-tab="" data-sub="${key(l)}" ${on(key(l))}><b>${esc(l)}</b><small>${ABOUT[key(l)] || ''}</small></button>`).join('')}</div></div>` : '');
+}
+const menu = open => { const m = $('#menu'); if (m) { m.hidden = !open; $('#more').setAttribute('aria-expanded', open); } };
+document.addEventListener('click', e => menu(!!e.target.closest('#more') && $('#menu').hidden));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#menu')?.hidden === false) { menu(false); $('#more').focus(); } });
 function head() {
-  const t = tab(), m = match(), lit = m ? 'matches' : t ? 'squad' : key(page()[0]), mins = Math.round((Date.now() - D.fetchedAt) / 60000);
+  const t = who(), m = match(), lit = m ? 'matches' : t ? 'squad' : key(page()[0]), mins = Math.round((Date.now() - D.fetchedAt) / 60000);
   const notes = [
     preview && `Preview with your stats as they stood on ${date(preview.fetchedAt / 1000)}. Photos you try here are not saved.`,
     D.demo && 'These are made-up sample players and results, to show how the page looks.',
@@ -54,10 +72,10 @@ function head() {
   top_.innerHTML = `<div class="bar"><div class="row"><span class="who"><span class="name">${esc(D.club.name)}</span>${window.STATIC ? `<span class="checked">Last checked ${checked()}</span>` : ''}</span>
     <span class="when">${preview || window.STATIC ? '' : mins < 1 ? 'Updated just now' : `Updated ${plural(mins, 'minute')} ago`}</span>
     ${D.canEdit ? '<button id="edit">Change squad</button>' : ''}${preview ? '' : `<button id="refresh" class="go" ${busy ? 'disabled' : ''}>${busy ? window.STATIC?.ask ? 'Asking EA…' : 'Refreshing…' : window.STATIC?.ask ? '<span class="wide">Get new games</span><span class="short">New games</span>' : 'Refresh'}</button>`}</div>
-    <nav class="tabs" aria-label="Sections">${sections.map(([l]) => button('', key(l), l, key(l) === lit)).join('')}</nav>
-    <nav class="subs" aria-label="${m ? 'Match' : 'Players'}">${m ? pages.map(([l]) => button(hash(), key(l), l, l === page()[0])).join('') : lit === 'squad' ? button('', 'squad', 'Everyone', !t) + shown().map(x => button(x.name, t ? key(page()[0]) : '', x.name, x.name === t)).join('') : ''}</nav></div>
+    <nav class="tabs" aria-label="Sections">${tabs(lit)}</nav>
+    <nav class="subs" aria-label="Match">${m ? pages.map(([l]) => button(hash(), key(l), l, l === page()[0])).join('') : ''}</nav></div>
     ${notes.map(x => `<p class="note">${esc(x)}</p>`).join('')}`;
-  for (const [bar, on] of [[$('.tabs'), $('.tabs [aria-current]')], [$('.subs'), $('.subs [aria-current]')]]) if (on) bar.scrollLeft = on.offsetLeft - bar.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
+  const bar = $('.subs'), on = $('.subs [aria-current]'); if (on) bar.scrollLeft = on.offsetLeft - bar.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
 }
 
 // How many real players each side had. Red when the other team had more.
@@ -78,15 +96,17 @@ const matchRow = (m, raw, p = raw && view(raw)) => `<button class="match" data-t
 // The season table: every player in Squad, and each player's own numbers on their page.
 const pc = x => x + '%', COLS = [['Games', 'games'], ['Goals', 'goals'], ['Assists', 'assists'], ['Rating', 'rating', x => x.toFixed(1)], ['Win rate', 'winRate', pc], ['Player of match', 'motm'], ['Passing', 'passPct', pc], ['Tackles won', 'tacklePct', pc]];
 const value = (m, [, k, f = x => x]) => m.games || k === 'games' ? f(m[k]) : '–';
-function ranks(m) {
-  const all = shown().filter(x => x.games), nth = n => n + (['st', 'nd', 'rd'][n - 1] || 'th'); if (!m.games) return '';
-  const place = c => { const v = x => parseFloat(value(x, c)), n = 1 + all.filter(x => v(x) > v(m)).length, tied = all.filter(x => v(x) === v(m)).length > 1; return `<td class="${n === 1 ? 'top' : ''}">${tied ? 'Joint ' : ''}${nth(n)}</td>`; };
-  return `<section class="band alt"><h2>This season in the squad</h2><div><table class="own"><thead><tr><th>Stat</th><th>Season</th>${all.length > 1 ? `<th>Rank out of ${all.length}</th>` : ''}</tr></thead>
-  <tbody>${COLS.map(c => `<tr><td>${c[0]}</td><td>${value(m, c)}</td>${all.length > 1 ? place(c) : ''}</tr>`).join('')}</tbody></table></div>${all.filter(x => bundled(x.name)).map(x => `<p class="cap2">${esc(x.name)}’s season totals include the AI players.</p>`).join('')}</section>`;
+const nth = n => n + (['st', 'nd', 'rd'][n - 1] || 'th');
+// Each number with a bar against the squad's best, and where it ranks.
+function bars(m) {
+  const all = shown().filter(x => x.games), v = (x, c) => parseFloat(value(x, c));
+  return `<div class="bars">${COLS.map(c => {
+    const top = Math.max(...all.map(x => v(x, c))), n = 1 + all.filter(x => v(x, c) > v(m, c)).length, tied = all.filter(x => v(x, c) === v(m, c)).length > 1, best = m.games && n === 1;
+    return `<div class="${best ? 'best' : ''}"><span>${c[0]}</span><b>${value(m, c)}</b><em>${!m.games || all.length < 2 ? '' : best ? (tied ? 'Joint best' : 'Best in squad') : (tied ? 'Joint ' : '') + nth(n)}</em><div><i style="width:${m.games && top > 0 ? v(m, c) / top * 100 : 0}%"></i></div></div>`; }).join('')}</div>`;
 }
 
 function club() {
-  const c = D.club, ps = [...shown()].sort((a, b) => b.games - a.games), has = c.wins !== undefined;
+  const c = D.club, ps = byGames(), has = c.wins !== undefined;
   const banner = `<section class="band court">${lines}<h1>${esc(c.name).split(' ').join('<br>')}</h1>
   <div class="strip">${c.tier ? `<span>${c.tier === 1 ? 'Elite Division' : `Division ${c.tier - 1}`}</span>` : ''}${has ? `<span>${plural(c.wins, 'win')}, ${plural(c.ties, 'draw')}, ${c.losses} ${c.losses === 1 ? 'loss' : 'losses'}</span><span>${c.goals.toLocaleString()} scored, ${c.against.toLocaleString()} conceded</span>` : ''}
 </div></section>
@@ -96,8 +116,8 @@ function club() {
   const season = `<section class="band alt"><h2>This season, side by side</h2><div class="scroll"><table><thead><tr><th>Player</th>${COLS.map(([l]) => `<th>${l}</th>`).join('')}</tr></thead>
   <tbody>${ps.map(m => `<tr><td><button data-tab="${esc(m.name)}">${esc(m.name)}</button></td>${COLS.map(c => `<td>${value(m, c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${ps.filter(m => bundled(m.name)).map(m => `<p class="cap2">${esc(m.name)}’s season totals include the AI players.</p>`).join('')}</section>`;
   const recent = `<section class="band alt"><h2>Recent matches</h2><p class="cap2" style="margin:-8px 0 16px">Open a match for everyone’s stats.</p>${tally()}<div>${D.matches.slice(0, 15).map(m => matchRow(m)).join('') || '<p>No matches yet. Play one and refresh.</p>'}</div></section>`;
-  return [['Home', banner + (inForm() || squad) + latest() + shame(true)], ['Squad', squad + season], ['Matches', (D.matches.length ? X.paper(D.matches[0], true) : '') + recent],
-    ['10p counter', X.fines()], ['Goals', G.page()], ['Versus', X.tape()], ['Jinx', X.jinx()], ['Shame', shame()], ['Records', records()]].filter(p => p[1]);
+  return [['Home', banner + (inForm() || squad) + latest() + shame(true)], ['Squad', ps.length && squad], ['Matches', (D.matches.length ? X.paper(D.matches[0], true) : '') + recent],
+    ['10p counter', X.fines()], ['Goals', G.page()], ['Versus', X.tape() + season], ['Jinx', X.jinx()], ['Shame', shame()], ['Records', records()]].filter(p => p[1]);
 }
 
 // Home page highlight: the newest game with its headline, then the three before it.
@@ -162,11 +182,11 @@ function player(name) {
     [m.passes.toLocaleString(), 'passes completed'], [per(m.passes), 'passes a game'], [m.tackles.toLocaleString(), 'tackles won'], [per(m.tackles), 'tackles won a game'],
     ...(m.cleanGk ? [[m.cleanGk, 'clean sheets in goal']] : []), ...(m.cleanDef ? [[m.cleanDef, 'clean sheets in defence']] : []), [m.reds, m.reds === 1 ? 'red card' : 'red cards']];
   const who = any ? `<div class="whose">${toggle()}</div>` : '';
-  const banner = `<section class="band court p">${lines}<div class="hero"><div class="text"><h1>${title(name)}</h1>${blurb(season)}
+  const overview = `<section class="band me1"><div class="shot">${pic(name)}${D.canEdit || preview ? `<label>${D.photos[name] ? 'Change photo' : 'Add photo'}<input type="file" id="photo" accept="image/*"></label>` : ''}</div>
+  <div class="text"><h1>${title(name)}</h1>${blurb(season)}
   <div class="facts">${m.proName ? `<span>Plays as ${esc(m.proName)}</span>` : ''}${m.position ? `<span>Mostly a ${esc(m.position)}</span>` : ''}${lately(name).length ? `<span>Lately: ${esc(lately(name).join(', '))}</span>` : ''}${m.overall ? `<span>${m.overall} overall</span>` : ''}${m.height ? `<span>${Math.floor(Math.round(m.height / 2.54) / 12)} ft ${Math.round(m.height / 2.54) % 12}</span>` : ''}${NATIONS[m.nation] ? `<span>${NATIONS[m.nation]}</span>` : ''}</div>
-  ${any ? `${toggle()}<p class="facts">${just ? `Your pro alone, over the ${plural(log.length, 'game')} saved so far` : 'Full season, including the AI players you controlled'}</p>` : ''}
-  <div class="key"><div><span class="big">${m.goals}</span><span>goals</span></div><div><span class="big">${m.assists}</span><span>assists</span></div><div><span class="big hot">${m.rating.toFixed(1)}</span><span>average rating</span></div><div><span class="big">${m.games}</span><span>games</span></div></div></div>
-  <div class="shot">${pic(name)}${D.canEdit || preview ? `<label>${D.photos[name] ? 'Change photo' : 'Add photo'}<input type="file" id="photo" accept="image/*"></label>` : ''}</div></div></section>`;
+  ${any ? `${toggle()}<p class="cap2">${just ? `Your pro alone, over the ${plural(log.length, 'game')} saved so far` : 'Full season, including the AI players you controlled'}</p>` : ''}</div>
+  ${just ? `<div class="key"><div><span class="big">${m.goals}</span><span>goals</span></div><div><span class="big">${m.assists}</span><span>assists</span></div><div><span class="big hot">${m.rating.toFixed(1)}</span><span>average rating</span></div><div><span class="big">${m.games}</span><span>games</span></div></div>` : bars(season)}</section>`;
   const ratings = `<section class="band">${who}<h2>Match ratings</h2>${played.length ? `<div class="chart"><span class="ref" style="top:50%">5</span><span class="ref" style="top:0">10</span>${played.map((x, i) =>
     `<button class="col ${i === bestAt ? 'best' : ''}" aria-label="${esc(`${x.p.rating.toFixed(1)} against ${x.m.opponent}`)}" data-tip="${esc(`${x.p.rating.toFixed(1)} against ${x.m.opponent}\n${x.m.gf}–${x.m.ga}, ${date(x.m.time)}\n${plural(view(x.p).goals, 'goal')}, ${plural(view(x.p).assists, 'assist')}`)}"><i style="height:${x.p.rating * 10}%"></i>${i === bestAt ? `<em style="bottom:${x.p.rating * 10}%">${best.toFixed(1)}</em>` : ''}</button>`).join('')}</div>
     <p class="cap2">Last ${plural(played.length, 'match').replace('matchs', 'matches')}, newest on the right. Best one highlighted.</p>` : '<p>Ratings appear after the next match.</p>'}</section>`;
@@ -174,7 +194,7 @@ function player(name) {
   <div><h2>${just ? 'Saved games' : 'This season'}</h2><div class="list">${extra.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('')}</div></div></div>
   ${car && !just && car.games !== season.games ? `<p class="cap2" style="margin-top:28px;font-size:16px">EA’s career total, which seems to include other clubs: ${plural(car.games, 'game')}, ${plural(car.goals, 'goal')}, ${plural(car.assists, 'assist')}, ${car.rating.toFixed(1)} average rating, ${car.motm} times player of the match.</p>` : ''}</section>`;
   const games = `<section class="band alt"><h2>Match by match</h2><div>${log.slice(0, 30).map(x => matchRow(x.m, x.p)).join('') || '<p>No recent matches with this player yet.</p>'}</div></section>`;
-  return [['Overview', banner + ranks(season)], ['Stats', stats], ['Archetypes', byArchetype(name)], ['Detail', detailed(name)], ['Matches', ratings + games], ['Pro and AI', any ? split(name) : '']].filter(p => p[1]);
+  return [['Overview', overview], ['Stats', stats], ['Archetypes', byArchetype(name)], ['Detail', detailed(name)], ['Matches', ratings + games], ['Pro and AI', any ? split(name) : '']].filter(p => p[1]);
 }
 
 // Someone playing as "any" also controls the AI players, and EA's headline numbers add those in.
@@ -311,9 +331,11 @@ function draw() {
   if (D.setup && !D.canEdit) { main.innerHTML = '<p class="band load">No club has been picked yet.</p>'; return; }
   if (D.setup || editing) return setup();
   if (!D.club) { top_.innerHTML = ''; main.innerHTML = `<div class="band load"><h2>EA could not be reached</h2><p>${esc(D.error)}. There are no saved stats yet, so there is nothing to show.</p><p style="margin-top:20px"><button class="go" id="refresh">Try again</button></p></div>`; return; }
-  const t = tab(), m = match(); drawn = path(); sections = club(); pages = m ? game(m) : t ? player(t) : sections; head();
-  main.innerHTML = (t && !m ? `<div class="parts"><nav class="switch" aria-label="${esc(t)}">${pages.map(([l]) => button(t, key(l), l, l === page()[0])).join('')}</nav></div>` : '') + page()[1]; light();
-  const parts = $('.parts .switch'), on = $('.parts [aria-current]'); if (on) parts.scrollLeft = on.offsetLeft - parts.offsetLeft - (parts.clientWidth - on.offsetWidth) / 2;
+  const t = who(), m = match(); drawn = path(); sections = club(); pages = m ? game(m) : t ? player(t) : sections; head();
+  const now = page()[0], html = page()[1];
+  main.innerHTML = t && !m ? `<div class="faces-bar"><nav class="faces-row" aria-label="Players">${byGames().map(x => `<button data-tab="${esc(x.name)}" data-sub="${key(now)}" ${x.name === t ? 'aria-current="page"' : ''}><span>${pic(x.name)}</span><b>${esc(x.name)}</b></button>`).join('')}</nav></div>
+  <div class="profile"><nav class="parts" aria-label="${esc(t)}">${pages.map(([l]) => button(t, key(l), l, l === now)).join('')}</nav><div>${html}</div></div>` : html;
+  light();
 }
 async function load(quiet) {
   if (busy || G.saving()) return; busy = true; const old = D; if (!quiet) notice = '';
@@ -347,7 +369,7 @@ const shrink = async file => {
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.tab !== undefined) {
-    const to = link(b.dataset.tab, b.dataset.sub), box = b.closest('.tabs,.subs,.parts')?.classList[0]; if (b.dataset.tab.startsWith('match-') && !match()) from = path();
+    const to = link(b.dataset.tab, b.dataset.sub), box = b.closest('.tabs,.subs,.faces-row,.parts')?.classList[0]; if (b.dataset.tab.startsWith('match-') && !match()) from = path();
     if (preview) { at = to; draw(); } else if (location.hash.slice(1) !== to) { location.hash = to; draw(); } scrollTo(0, 0); if (box) $(`.${box} [aria-current]`)?.focus({ preventScroll: true }); return; }
   if (b.dataset.share || b.id === 'sendform') {
     const m = b.dataset.share && D.matches.find(x => x.id === b.dataset.share); b.disabled = true;
@@ -378,7 +400,7 @@ document.addEventListener('submit', async e => {
 document.addEventListener('change', async e => {
   if (G.change(e.target)) return;
   if (e.target.dataset.duo) { const i = e.target.dataset.duo; X.setDuo(+i, e.target.value); $('#tape').outerHTML = X.tape(); $('#duo' + i).focus({ preventScroll: true }); return; }
-  if (e.target.id !== 'photo' || !e.target.files[0]) return; const name = tab();
+  if (e.target.id !== 'photo' || !e.target.files[0]) return; const name = who();
   try { const image = await shrink(e.target.files[0]); D.photos[name] = preview ? image : (await api('/api/photo', { player: name, image })).url; notice = ''; }
   catch (err) { notice = `That photo could not be saved: ${err.message}`; }
   draw();
