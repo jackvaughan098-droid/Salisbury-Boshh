@@ -21,6 +21,10 @@ box.addEventListener('close', () => { dead = true; cancelAnimationFrame(loop); o
 box.addEventListener('click', e => { const d = e.target.closest('button')?.dataset; if (d?.act === 'done') box.close(); if (d?.open) { box.close(); open(d.open); } });
 const fail = text => { $('.warm').textContent = text; box.classList.add('sorry'); };
 const here = document.querySelector('script[src*="app.js"]')?.src.split('?')[1] || '', load = f => new Promise((ok, no) => { const s = document.createElement('script'); s.src = f + (here ? '?' + here : ''); s.onload = ok; s.onerror = () => { s.remove(); no(new Error(f)); }; document.body.append(s); });
+// Started here because browsers only allow sound straight after a press.
+let quiet = false; try { quiet = localStorage.quiet === '1'; } catch {}
+const label = () => { const b = $('[data-act=sound]'); b.textContent = quiet ? 'Sound is off' : 'Sound is on'; b.setAttribute('aria-pressed', !quiet); };
+sound();
 try { if (!window.THREE) await load('three.js'); if (!THREE.UnrealBloomPass) await load('bloom.js'); } catch { return fail('The tour could not load. Check your connection, then try again.'); }
 if (dead) return;
 try { R = new THREE.WebGLRenderer({ canvas: $('canvas'), antialias: !phone, powerPreference: 'high-performance' }); } catch { return fail('The tour needs 3D graphics, which this browser has switched off.'); }
@@ -138,13 +142,31 @@ function size() { const w = innerWidth, h = innerHeight; R.setPixelRatio(Math.mi
   comp = new THREE.EffectComposer(R); comp.setPixelRatio(R.getPixelRatio()); comp.setSize(w, h); comp.addPass(new THREE.RenderPass(scene, cam)); bloom = new THREE.UnrealBloomPass(new THREE.Vector2(w, h), .55, .55, .8); comp.addPass(bloom); }
 addEventListener('resize', size, on);
 
-// ---- Crowd noise, made from scratch ----
-function noise() { const A = new (window.AudioContext || window.webkitAudioContext)(), b = A.createBuffer(1, A.sampleRate * 4, A.sampleRate), d = b.getChannelData(0); let l = 0; for (let i = 0; i < d.length; i++) { l = l * .97 + (Math.random() * 2 - 1) * .03; d[i] = l * 9; } const s = A.createBufferSource(), f = A.createBiquadFilter(), g = A.createGain(); s.buffer = b; s.loop = true; f.type = 'bandpass'; f.frequency.value = 620; f.Q.value = .5; g.gain.value = 0; s.connect(f).connect(g).connect(A.destination); s.start(); return { A, f, g }; }
+// ---- Crowd: a calm murmur all the way through, and a cheer as each player appears ----
+// crowd.mp3 and clap.mp3 are public domain recordings (CC0) from OpenGameArt.
+async function crowd() {
+  const A = new (window.AudioContext || window.webkitAudioContext)(), get = async f => A.decodeAudioData(await (await fetch(f + (here ? '?' + here : ''))).arrayBuffer());
+  snd = { A, ready: false, cheer() {}, hush() {} }; const [voices, claps] = await Promise.all([get('crowd.mp3'), get('clap.mp3')]); if (dead) return;
+  const out = A.createGain(), limit = A.createDynamicsCompressor(); out.gain.value = 0; out.connect(limit).connect(A.destination);
+  // The echo of a big ground.
+  const echo = A.createConvolver(), wet = A.createGain(), tail = A.createBuffer(2, A.sampleRate * 2, A.sampleRate); for (const c of [0, 1]) { const d = tail.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3.2; } echo.buffer = tail; wet.gain.value = .5; echo.connect(wet).connect(out);
+  // Blend the end of the recording into its start, so it goes round without a join.
+  const sr = voices.sampleRate, src = voices.getChannelData(0), a = sr * .6 | 0, fade = sr * 2 | 0, n = src.length - a * 2 - fade, loopBuf = A.createBuffer(1, n, sr), L = loopBuf.getChannelData(0); for (let i = 0; i < n; i++) { const k = i < fade ? i / fade : 1; L[i] = src[a + i] * Math.sqrt(k) + (k < 1 ? src[a + n + i] * Math.sqrt(1 - k) : 0); }
+  const play = (buffer, rate, pan, to, loop, at = 0) => { const s = A.createBufferSource(), p = A.createStereoPanner(); s.buffer = buffer; s.playbackRate.value = rate; s.loop = loop; p.pan.value = pan; s.connect(p).connect(to); s.start(0, at); return s; };
+  // Slowed down and muffled, as if it's coming from the far stands.
+  const bed = A.createGain(), far = A.createBiquadFilter(); far.type = 'lowpass'; far.frequency.value = 620; bed.gain.value = .15; far.connect(bed); bed.connect(out); bed.connect(echo); play(loopBuf, .74, -.6, far, true); play(loopBuf, .83, .6, far, true, n / sr * .45);
+  let now = null; snd.hush = (t = .5) => { if (!now) return; const { g, list } = now, T = A.currentTime; now = null; g.gain.cancelScheduledValues(T); g.gain.setTargetAtTime(0, T, t / 2); list.forEach(s => s.stop(T + t * 3)); };
+  snd.cheer = (big = 1) => { snd.hush(); const g = A.createGain(), T = A.currentTime, hold = big > 1 ? 4.5 : 1.5, end = big > 1 ? 9 : 5; g.gain.setValueAtTime(.0001, T); g.gain.exponentialRampToValueAtTime(.5 * big, T + .45); g.gain.setValueAtTime(.5 * big, T + hold); g.gain.exponentialRampToValueAtTime(.001, T + end); g.connect(out); g.connect(echo);
+    const list = [[1.02, -.7], [1.1, .65], [.94, .1], [1.2, -.2]].map(([r, p]) => play(loopBuf, r * (.97 + Math.random() * .06), p, g, true, Math.random() * n / sr)); const c = A.createGain(); c.gain.value = 1.1; c.connect(g); list.push(play(claps, 1, -.4, c, true, 1 + Math.random() * 4), play(claps, 1.07, .45, c, true, 1 + Math.random() * 4)); list.forEach(s => s.stop(T + end + .1)); now = { g, list }; };
+  snd.out = out; snd.ready = true; snd.set();
+}
+function sound() { label(); if (!snd && !quiet) { crowd().catch(() => {}); snd.set = () => { if (snd.out) snd.out.gain.setTargetAtTime(quiet || document.hidden ? 0 : .9, snd.A.currentTime, .25); }; } if (snd) { snd.A.resume(); snd.set(); } }
+document.addEventListener('visibilitychange', () => snd?.set(), on);
 
 // ---- The tour itself: travel to a stop, stay a while, move on ----
 const TRAVEL = 2.3, STAY = i => i === 0 ? 1.5 : i === END ? Infinity : 4.6, stops = [...box.querySelectorAll('.stop')], navs = [...box.querySelectorAll('[data-to]')];
-let stop = 0, clock = TRAVEL, paused = false, last = 0, slow = 16, mx = 0, my = 0, sx = 0, sy = 0; const a = P(0, 0, 0), look = P(0, 0, 0), a0 = P(0, 0, 0), look0 = P(0, 0, 0); let from = 0, side = 0;
-function to(i) { stop = clamp(i, 0, END); clock = calm ? TRAVEL : 0; a0.copy(a); look0.copy(look); from = side; if (stop === END) { drop = -1.2; said = -1; party = 1; } navs.forEach((b, k) => { b.classList.toggle('on', k === stop); b.classList.toggle('past', k < stop); }); $('.skip').textContent = stop === END ? 'Close' : 'Skip tour'; $('[data-act=pause]').hidden = stop === END; }
+let cheered = false, stop = 0, clock = TRAVEL, paused = false, last = 0, slow = 16, mx = 0, my = 0, sx = 0, sy = 0; const a = P(0, 0, 0), look = P(0, 0, 0), a0 = P(0, 0, 0), look0 = P(0, 0, 0); let from = 0, side = 0;
+function to(i) { if (snd) snd.hush(1); cheered = false; stop = clamp(i, 0, END); clock = calm ? TRAVEL : 0; a0.copy(a); look0.copy(look); from = side; if (stop === END) { drop = -1.2; said = -1; party = 1; } navs.forEach((b, k) => { b.classList.toggle('on', k === stop); b.classList.toggle('past', k < stop); }); $('.skip').textContent = stop === END ? 'Close' : 'Skip tour'; $('[data-act=pause]').hidden = stop === END; }
 addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { mx = e.clientX / innerWidth - .5; my = e.clientY / innerHeight - .5; } }, on);
 function frame(now) {
   if (dead) return; loop = requestAnimationFrame(frame); const raw = now - last, dt = Math.min(.05, raw / 1000), real = Math.min(.3, raw / 1000); last = now; if (document.hidden) return; time.value += calm ? 0 : dt;
@@ -160,13 +182,13 @@ function frame(now) {
   boards.offset.x = time.value * .018; cheer.value = mix(cheer.value, stop === END ? 1 : clock < TRAVEL + 1 ? .5 : .12, .04);
   if (stop === END) { balls.visible = true; if (drop < 12) { drop = calm ? 20 : drop + Math.min(.1, real); pour(drop); } } else balls.visible = false;
   party = Math.max(0, party - dt / 11); conf.visible = party > 0 && stop === END && !calm; if (conf.visible) { const T = (1 - party) * 11; bits.forEach(([x, y, z, s], k) => { V.set((x - .5) * 64 + Math.sin(T * 2 + k) * .8, 40 + y * 30 - T * (3 + s), (z - .5) * 50); Q.setFromEuler(new THREE.Euler(T * s, T * s * .7, k)); conf.setMatrixAt(k, M.compose(V, Q, one)); }); conf.instanceMatrix.needsUpdate = true; }
-  if (snd) { const v = (.05 + cheer.value * .2) * (snd.on ? 1 : 0); snd.g.gain.setTargetAtTime(v, snd.A.currentTime, .3); snd.f.frequency.setTargetAtTime(520 + cheer.value * 500, snd.A.currentTime, .4); }
+  if (!cheered && stop && clock > TRAVEL * .66 && snd?.ready) { cheered = true; if (!quiet) snd.cheer(stop === END ? 1.5 : 1); }
   if (glowing) comp.render(); else R.render(scene, cam);
 }
 box.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.to) to(+b.dataset.to); if (b.dataset.act === 'again') { to(0); $('.skip').focus(); }
   if (b.dataset.act === 'pause') { paused = !paused; b.setAttribute('aria-pressed', paused); b.textContent = paused ? 'Play' : 'Pause'; }
-  if (b.dataset.act === 'sound') { snd ??= noise(); snd.on = !snd.on; snd.A.resume(); b.setAttribute('aria-pressed', snd.on); } });
+  if (b.dataset.act === 'sound') { quiet = !quiet; try { localStorage.quiet = quiet ? '1' : ''; } catch {} sound(); } });
 box.addEventListener('keydown', e => { if (e.key === 'ArrowRight') to(stop + 1); if (e.key === 'ArrowLeft') to(stop - 1); });
 await Promise.race([Promise.all([document.fonts.load('italic 800 60px "Barlow Condensed"'), ...waits]), new Promise(r => setTimeout(r, 4000))]); if (dead) return;
-board(); size(); a.copy(path[0][0]); a.y += 60; look.copy(path[0][1]); to(0); loop = requestAnimationFrame(t => { last = t; box.classList.add('ready'); frame(t); });
+label(); board(); size(); a.copy(path[0][0]); a.y += 60; look.copy(path[0][1]); to(0); loop = requestAnimationFrame(t => { last = t; box.classList.add('ready'); frame(t); });
 };
