@@ -142,22 +142,21 @@ function size() { const w = innerWidth, h = innerHeight; R.setPixelRatio(Math.mi
   comp = new THREE.EffectComposer(R); comp.setPixelRatio(R.getPixelRatio()); comp.setSize(w, h); comp.addPass(new THREE.RenderPass(scene, cam)); bloom = new THREE.UnrealBloomPass(new THREE.Vector2(w, h), .55, .55, .8); comp.addPass(bloom); }
 addEventListener('resize', size, on);
 
-// ---- Crowd: a calm murmur all the way through, and a cheer as each player appears ----
-// crowd.mp3 and clap.mp3 are public domain recordings (CC0) from OpenGameArt.
+// ---- Crowd: a calm hum all the way through, and a real goal roar as each player appears ----
+// Real football crowds, all public domain (CC0), from freesound.org: crowd.mp3 is the San Siro at a Milan derby (424354, neilraouf);
+// cheer1 is Mexico City as a World Cup goal goes in (241630, felix.blume); cheer2 is Hanover (353418, ckater); cheer3 is St. Pauli (829456, itmightgetloud).
 async function crowd() {
   const A = new (window.AudioContext || window.webkitAudioContext)(), get = async f => A.decodeAudioData(await (await fetch(f + (here ? '?' + here : ''))).arrayBuffer());
-  snd = { A, ready: false, cheer() {}, hush() {} }; const [voices, claps] = await Promise.all([get('crowd.mp3'), get('clap.mp3')]); if (dead) return;
+  snd = { A, ready: false, cheer() {}, hush() {} }; const [hum, ...roars] = await Promise.all(['crowd.mp3', 'cheer1.mp3', 'cheer2.mp3', 'cheer3.mp3'].map(get)); if (dead) return;
   const out = A.createGain(), limit = A.createDynamicsCompressor(); out.gain.value = 0; out.connect(limit).connect(A.destination);
-  // The echo of a big ground.
-  const echo = A.createConvolver(), wet = A.createGain(), tail = A.createBuffer(2, A.sampleRate * 2, A.sampleRate); for (const c of [0, 1]) { const d = tail.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3.2; } echo.buffer = tail; wet.gain.value = .5; echo.connect(wet).connect(out);
   // Blend the end of the recording into its start, so it goes round without a join.
-  const sr = voices.sampleRate, src = voices.getChannelData(0), a = sr * .6 | 0, fade = sr * 2 | 0, n = src.length - a * 2 - fade, loopBuf = A.createBuffer(1, n, sr), L = loopBuf.getChannelData(0); for (let i = 0; i < n; i++) { const k = i < fade ? i / fade : 1; L[i] = src[a + i] * Math.sqrt(k) + (k < 1 ? src[a + n + i] * Math.sqrt(1 - k) : 0); }
-  const play = (buffer, rate, pan, to, loop, at = 0) => { const s = A.createBufferSource(), p = A.createStereoPanner(); s.buffer = buffer; s.playbackRate.value = rate; s.loop = loop; p.pan.value = pan; s.connect(p).connect(to); s.start(0, at); return s; };
-  // Slowed down and muffled, as if it's coming from the far stands.
-  const bed = A.createGain(), far = A.createBiquadFilter(); far.type = 'lowpass'; far.frequency.value = 620; bed.gain.value = .15; far.connect(bed); bed.connect(out); bed.connect(echo); play(loopBuf, .74, -.6, far, true); play(loopBuf, .83, .6, far, true, n / sr * .45);
-  let now = null; snd.hush = (t = .5) => { if (!now) return; const { g, list } = now, T = A.currentTime; now = null; g.gain.cancelScheduledValues(T); g.gain.setTargetAtTime(0, T, t / 2); list.forEach(s => s.stop(T + t * 3)); };
-  snd.cheer = (big = 1) => { snd.hush(); const g = A.createGain(), T = A.currentTime, hold = big > 1 ? 4.5 : 1.5, end = big > 1 ? 9 : 5; g.gain.setValueAtTime(.0001, T); g.gain.exponentialRampToValueAtTime(.5 * big, T + .45); g.gain.setValueAtTime(.5 * big, T + hold); g.gain.exponentialRampToValueAtTime(.001, T + end); g.connect(out); g.connect(echo);
-    const list = [[1.02, -.7], [1.1, .65], [.94, .1], [1.2, -.2]].map(([r, p]) => play(loopBuf, r * (.97 + Math.random() * .06), p, g, true, Math.random() * n / sr)); const c = A.createGain(); c.gain.value = 1.1; c.connect(g); list.push(play(claps, 1, -.4, c, true, 1 + Math.random() * 4), play(claps, 1.07, .45, c, true, 1 + Math.random() * 4)); list.forEach(s => s.stop(T + end + .1)); now = { g, list }; };
+  const sr = hum.sampleRate, src = hum.getChannelData(0), a = sr * .2 | 0, fade = sr * 3 | 0, n = src.length - a * 2 - fade, loopBuf = A.createBuffer(1, n, sr), L = loopBuf.getChannelData(0); for (let i = 0; i < n; i++) { const k = i < fade ? i / fade : 1; L[i] = src[a + i] * Math.sqrt(k) + (k < 1 ? src[a + n + i] * Math.sqrt(1 - k) : 0); }
+  const play = (buffer, pan, to, loop, wait = 0, at = 0) => { const s = A.createBufferSource(), p = A.createStereoPanner(); s.buffer = buffer; s.loop = loop; p.pan.value = pan; s.connect(p).connect(to); s.start(A.currentTime + wait, at); return s; };
+  // Natural speed, one stand on each side; only the sharpest edges are taken off so it sits behind the words.
+  const bed = A.createGain(), soft = A.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 3200; soft.Q.value = .5; bed.gain.value = .17; soft.connect(bed).connect(out); play(loopBuf, -.7, soft, true); play(loopBuf, .7, soft, true, 0, n / sr * .45);
+  let now = null, turn = 0; snd.hush = (t = .5) => { if (!now) return; const { g, list } = now, T = A.currentTime; now = null; g.gain.setTargetAtTime(0, T, t / 2); list.forEach(s => s.stop(T + t * 3)); };
+  // The recordings rise and die away by themselves, so they're played as they are, in turn. The last stop gets all three.
+  snd.cheer = big => { snd.hush(); const g = A.createGain(); g.gain.value = big ? .6 : .5; g.connect(out); now = { g, list: big ? [play(roars[0], 0, g, false), play(roars[2], -.5, g, false, .3), play(roars[1], .5, g, false, .9), play(roars[2], .4, g, false, 4)] : [play(roars[turn++ % 3], 0, g, false)] }; };
   snd.out = out; snd.ready = true; snd.set();
 }
 function sound() { label(); if (!snd && !quiet) { crowd().catch(() => {}); snd.set = () => { if (snd.out) snd.out.gain.setTargetAtTime(quiet || document.hidden ? 0 : .9, snd.A.currentTime, .25); }; } if (snd) { snd.A.resume(); snd.set(); } }
@@ -182,7 +181,7 @@ function frame(now) {
   boards.offset.x = time.value * .018; cheer.value = mix(cheer.value, stop === END ? 1 : clock < TRAVEL + 1 ? .5 : .12, .04);
   if (stop === END) { balls.visible = true; if (drop < 12) { drop = calm ? 20 : drop + Math.min(.1, real); pour(drop); } } else balls.visible = false;
   party = Math.max(0, party - dt / 11); conf.visible = party > 0 && stop === END && !calm; if (conf.visible) { const T = (1 - party) * 11; bits.forEach(([x, y, z, s], k) => { V.set((x - .5) * 64 + Math.sin(T * 2 + k) * .8, 40 + y * 30 - T * (3 + s), (z - .5) * 50); Q.setFromEuler(new THREE.Euler(T * s, T * s * .7, k)); conf.setMatrixAt(k, M.compose(V, Q, one)); }); conf.instanceMatrix.needsUpdate = true; }
-  if (!cheered && stop && clock > TRAVEL * .66 && snd?.ready) { cheered = true; if (!quiet) snd.cheer(stop === END ? 1.5 : 1); }
+  if (!cheered && stop && clock > TRAVEL * .66 && snd?.ready) { cheered = true; if (!quiet) snd.cheer(stop === END); }
   if (glowing) comp.render(); else R.render(scene, cam);
 }
 box.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.to) to(+b.dataset.to); if (b.dataset.act === 'again') { to(0); $('.skip').focus(); }
