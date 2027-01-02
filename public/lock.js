@@ -16,7 +16,7 @@
   // A post is a goal or a vote, locked with the team key before it leaves this device.
   async function ask4games({ token, repo }, post) {
     const tag = [...crypto.getRandomValues(new Uint8Array(6))].map(x => x.toString(16).padStart(2, '0')).join('');
-    const api = (p, body) => fetch(`https://api.github.com/repos/${repo}/actions/workflows/update.yml/${p}`, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { accept: 'application/vnd.github+json', authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) });
+    const api = (p, body) => fetch(`https://api.github.com/repos/${repo}/actions/workflows/update.yml/${p}`, { method: body ? 'POST' : 'GET', cache: 'no-store', keepalive: !!body, headers: { accept: 'application/vnd.github+json', authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) });
     const mine = async () => { const r = await api('runs?event=workflow_dispatch&per_page=30'); if (!r.ok) throw new Error('refused'); return (await r.json()).workflow_runs.find(x => `${x.display_title} ${x.name}`.includes(tag)); };
     const r = await api('dispatches', { ref: 'main', inputs: { tag, ...(post && { post }) } }); if (!r.ok) throw new Error('refused');
     for (let i = 0; i < 45; i++) { await new Promise(r => setTimeout(r, 4000)); const run = await mine().catch(() => null); if (run?.status === 'completed') { if (run.conclusion !== 'success') throw new Error('failed'); return; } }
@@ -34,7 +34,8 @@
       window.STATIC.post = async value => {
         const k = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']), iv = crypto.getRandomValues(new Uint8Array(12)), zip = await new Response(new Blob([JSON.stringify(value)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
         const shut = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: text('post') }, k, zip));
-        await ask4games(extras.ask, btoa(String.fromCharCode(...iv, ...shut)));
+        const sent = ask4games(extras.ask, btoa(String.fromCharCode(...iv, ...shut))); if (value.act === 'views') return sent;
+        await sent;
         const { goals } = await unlock(key, 'stats', 'stats.enc?t=' + Date.now()), has = id => goals?.clips.some(c => c.id === id);
         if (value.act === 'add' ? !has(value.id) : value.act === 'remove' ? has(value.clip) : !!goals?.votes[value.clip]?.[value.by] !== (value.on !== false)) throw new Error('not saved');
       };

@@ -22,7 +22,9 @@ const CLIPS = (() => {
   }
   // Returns what is wrong, or nothing once the change is made.
   function apply(goals, p, names, now) {
-    const known = n => names.includes(n); tidy(goals); if (!p || !known(p.by)) return 'Say who you are first.';
+    const known = n => names.includes(n); tidy(goals);
+    if (p?.act === 'views') { for (const [id, n] of Object.entries(p.views || {})) if (goals.clips.some(c => c.id === id)) (goals.views ??= {})[id] = (goals.views[id] || 0) + Math.min(Math.max(Math.round(+n) || 0, 0), 10); return; }
+    if (!p || !known(p.by)) return 'Say who you are first.';
     if (p.act === 'add') {
       if (goals.clips.some(c => c.id === p.id)) return; const c = parse(String(p.url || '')), m = month(now);
       if (!c) return 'That link won’t work. Use one from YouTube, Streamable, Medal or Xbox.';
@@ -36,12 +38,12 @@ const CLIPS = (() => {
     if (p.act === 'vote') { if (p.on === false) delete goals.votes[c.id]?.[p.by]; else (goals.votes[c.id] ??= {})[p.by] = c.id; return; }
     if (p.act === 'remove') {
       if (c.by !== p.by) return 'Only the person who added a clip can remove it.';
-      goals.clips = goals.clips.filter(x => x !== c); delete goals.votes[c.id]; return;
+      goals.clips = goals.clips.filter(x => x !== c); delete goals.votes[c.id]; delete goals.views?.[c.id]; return;
     }
     return 'That didn’t make sense.';
   }
   const votes = (goals, c) => Object.keys(goals.votes[c.id] || {});
-  const ranked = (goals, m) => tidy(goals).clips.filter(c => c.month === m).map(c => ({ ...c, votes: votes(goals, c) })).sort((a, b) => b.votes.length - a.votes.length || a.at - b.at);
+  const ranked = (goals, m) => tidy(goals).clips.filter(c => c.month === m).map(c => ({ ...c, votes: votes(goals, c), views: goals.views?.[c.id] || 0 })).sort((a, b) => b.votes.length - a.votes.length || a.at - b.at);
   return { parse, apply, month, open, closes, ranked };
 })();
 if (typeof module === 'object') module.exports = CLIPS;
@@ -60,8 +62,8 @@ const GOALS = ({ data, esc, pic, plural, shown, redraw, reload, preview }) => {
     const name = c.title || `${nick(c.who)}’s goal`;
     const screen = playing === c.id && v.embed ? `<iframe src="${esc(v.embed)}" title="${esc(name)}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`
       : v.embed ? `<button class="play" data-play="${c.id}" aria-label="Play ${esc(name)}">${v.poster ? `<img src="${v.poster}" alt="" loading="lazy" referrerpolicy="no-referrer">` : pic(c.who)}<i></i></button>`
-      : `<a class="play" href="${esc(v.url)}" target="_blank" rel="noopener noreferrer" aria-label="Watch ${esc(name)} on ${v.site}">${pic(c.who)}<i></i><span>Opens on ${v.site}</span></a>`;
-    return `<article class="clip${top ? ' top' : ''}"><div class="screen">${screen}</div><div class="what"><h3>${esc(name)}</h3><p>Scored by <b>${esc(nick(c.who))}</b>${c.by !== c.who ? `, added by ${esc(nick(c.by))}` : ''}</p>
+      : `<a class="play" data-seen="${c.id}" href="${esc(v.url)}" target="_blank" rel="noopener noreferrer" aria-label="Watch ${esc(name)} on ${v.site}">${pic(c.who)}<i></i><span>Opens on ${v.site}</span></a>`;
+    return `<article class="clip${top ? ' top' : ''}"><div class="screen">${screen}</div><div class="what"><h3>${esc(name)}</h3><p>Scored by <b>${esc(nick(c.who))}</b>${c.by !== c.who ? `, added by ${esc(nick(c.by))}` : ''}</p><p class="views">${plural(c.views, 'view')}</p>
       <div class="vote"><strong>${c.votes.length}</strong><span>${c.votes.length === 1 ? 'vote' : 'votes'}${c.votes.length ? `<small>${c.votes.map(n => esc(nick(n))).join(', ')}</small>` : ''}</span>
       ${live && can() ? `<button class="${mine ? 'done' : 'go'}" data-vote="${c.id}" aria-pressed="${mine}">${mine ? 'Voted' : 'Vote'}</button>` : ''}</div>
       ${live && asking === c.id ? `<div class="askme"><p>Who are you? You’ll only be asked once.</p>${names().map(n => `<button data-iam="${esc(n)}">${esc(nick(n))}</button>`).join('')}</div>` : ''}
@@ -92,11 +94,18 @@ const GOALS = ({ data, esc, pic, plural, shown, redraw, reload, preview }) => {
   }
   const typed = () => { const v = id => document.getElementById(id)?.value || ''; if (document.getElementById('addgoal')) draft = { url: v('clipurl'), who: v('scorer'), title: v('cliptitle') }; };
   const refresh = keep => { const box = document.querySelector('.gotm'); if (!box) return; if (keep !== true) typed(); const y = scrollY, f = document.activeElement, id = f?.id, key = f?.dataset?.vote; redraw(); scrollTo(0, y); (id ? document.getElementById(id) : key && document.querySelector(`[data-vote="${key}"]`))?.focus({ preventScroll: true }); };
+  // A view counts when somebody presses play, once per clip each time they open the page. They are sent together,
+  // a little after the last press or as the page is closed, so watching five clips isn't five updates.
+  const watched = new Set(); let unsent = {}, timer;
+  const flush = () => { clearTimeout(timer); const views = unsent; unsent = {}; if (Object.keys(views).length) window.STATIC?.post?.({ act: 'views', views }).catch(() => {}); };
+  const saw = id => { if (preview || !window.STATIC?.post || watched.has(id)) return; watched.add(id); CLIPS.apply(goals(), { act: 'views', views: { [id]: 1 } }, names(), Date.now()); unsent[id] = 1; clearTimeout(timer); timer = setTimeout(flush, 12_000); };
+  document.addEventListener('click', e => { const a = e.target.closest?.('a[data-seen]'); if (a) saw(a.dataset.seen); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
   const iam = n => { me = n; msg = ''; try { if (!preview) localStorage.me = n; } catch {} };
   const vote4 = (id, on) => send({ act: 'vote', clip: id, by: who(), on }, on ? 'Your vote is in.' : 'Vote taken back.');
   function click(b) {
     const { play, vote, remove, iam: name, notme } = b.dataset; if (!play && !vote && !remove && !name && !notme) return false;
-    if (play) { playing = play; refresh(); return true; }
+    if (play) { playing = play; saw(play); refresh(); return true; }
     if (notme) { iam(''); asking = ''; }
     else if (name) { const id = asking; iam(name); asking = ''; if (id && !CLIPS.ranked(goals(), goals().clips.find(c => c.id === id)?.month).find(c => c.id === id)?.votes.includes(name)) vote4(id, true); }
     else if (vote) { if (who()) vote4(vote, b.getAttribute('aria-pressed') !== 'true'); else asking = asking === vote ? '' : vote; }
